@@ -2,9 +2,15 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import {
   Archive,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  BarChart2,
   ClipboardCopy,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   FileText,
   Pencil,
   Plus,
@@ -114,6 +120,83 @@ const hasActiveFilter = computed(() =>
       filter.endDate
   )
 )
+
+const hideEmptyCols = ref(false)
+const showQuickSummary = ref(false)
+type SortKey = 'orderDate' | 'machineQty' | 'unitAmount' | 'totalAmount'
+const sortKey = ref<SortKey | null>(null)
+const sortDir = ref<'asc' | 'desc' | null>(null)
+
+function toggleSort(key: SortKey) {
+  if (sortKey.value !== key) {
+    sortKey.value = key
+    sortDir.value = 'desc'
+  } else if (sortDir.value === 'desc') {
+    sortDir.value = 'asc'
+  } else {
+    sortKey.value = null
+    sortDir.value = null
+  }
+}
+
+const sortedOrders = computed(() => {
+  if (!sortKey.value || !sortDir.value) return orders.value
+  const key = sortKey.value
+  const factor = sortDir.value === 'asc' ? 1 : -1
+  return [...orders.value].sort((a, b) => {
+    if (key === 'orderDate') {
+      const cmp = a.orderDate.localeCompare(b.orderDate)
+      return cmp !== 0 ? cmp * factor : (a.id - b.id) * factor
+    }
+    const diff = Number(a[key]) - Number(b[key])
+    return diff !== 0 ? diff * factor : (a.id - b.id) * factor
+  })
+})
+
+const visibleCategories = computed(() => {
+  if (!hideEmptyCols.value || orders.value.length === 0) {
+    return [...HARDWARE_CATEGORIES]
+  }
+  return HARDWARE_CATEGORIES.filter((cat) =>
+    orders.value.some((o) => Boolean(o.hardwareSummary?.[cat]?.trim()))
+  )
+})
+
+const hiddenColCount = computed(() => HARDWARE_CATEGORIES.length - visibleCategories.value.length)
+
+const quickGroupStats = computed(() => {
+  const bySales = new Map<string, { name: string; machines: number; amount: number }>()
+  const byCust = new Map<string, { name: string; machines: number; amount: number }>()
+
+  for (const o of orders.value) {
+    const sp = o.salesperson || '未填写'
+    const sEntry = bySales.get(sp) || { name: sp, machines: 0, amount: 0 }
+    sEntry.machines += o.machineQty
+    sEntry.amount = Math.round((sEntry.amount + o.totalAmount) * 100) / 100
+    bySales.set(sp, sEntry)
+
+    const cust = o.customer || '未填写'
+    const cEntry = byCust.get(cust) || { name: cust, machines: 0, amount: 0 }
+    cEntry.machines += o.machineQty
+    cEntry.amount = Math.round((cEntry.amount + o.totalAmount) * 100) / 100
+    byCust.set(cust, cEntry)
+  }
+
+  return {
+    salespeople: Array.from(bySales.values()).sort((a, b) => b.amount - a.amount),
+    customers: Array.from(byCust.values()).sort((a, b) => b.amount - a.amount),
+  }
+})
+
+function toggleQuickSalesperson(name: string) {
+  filter.salesperson = filter.salesperson.trim() === name ? '' : name
+  fetchOrders()
+}
+
+function toggleQuickCustomer(name: string) {
+  filter.customer = filter.customer.trim() === name ? '' : name
+  fetchOrders()
+}
 
 async function fetchOrders() {
   loading.value = true
@@ -388,6 +471,33 @@ defineExpose({
         />
       </div>
       <button
+        type="button"
+        class="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium transition"
+        :class="
+          hideEmptyCols
+            ? 'border-blue-300 bg-blue-50 text-blue-700'
+            : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+        "
+        @click="hideEmptyCols = !hideEmptyCols"
+      >
+        <EyeOff v-if="hideEmptyCols" class="h-3.5 w-3.5" />
+        <Eye v-else class="h-3.5 w-3.5" />
+        <span>{{ hideEmptyCols && hiddenColCount > 0 ? `已隐藏 ${hiddenColCount} 空列` : '隐藏空列' }}</span>
+      </button>
+      <button
+        type="button"
+        class="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium transition"
+        :class="
+          showQuickSummary
+            ? 'border-blue-300 bg-blue-50 text-blue-700'
+            : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+        "
+        @click="showQuickSummary = !showQuickSummary"
+      >
+        <BarChart2 class="h-3.5 w-3.5" />
+        快速汇总
+      </button>
+      <button
         v-if="hasActiveFilter"
         type="button"
         class="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
@@ -398,25 +508,111 @@ defineExpose({
       </button>
     </div>
 
+    <!-- Collapsible Quick Salesperson / Customer Summary Strip -->
+    <div
+      v-if="showQuickSummary && orders.length > 0"
+      class="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs shadow-sm"
+    >
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="shrink-0 font-semibold text-slate-500">按业务：</span>
+        <button
+          v-for="sp in quickGroupStats.salespeople"
+          :key="sp.name"
+          type="button"
+          class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 transition tabular-nums"
+          :class="
+            filter.salesperson.trim() === sp.name
+              ? 'border-blue-500 bg-blue-600 text-white'
+              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50'
+          "
+          @click="toggleQuickSalesperson(sp.name)"
+        >
+          <span class="font-medium">{{ sp.name }}</span>
+          <span class="opacity-80">{{ sp.machines }}台 · ¥{{ formatMoney(sp.amount) }}</span>
+        </button>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="shrink-0 font-semibold text-slate-500">按客户：</span>
+        <button
+          v-for="cust in quickGroupStats.customers"
+          :key="cust.name"
+          type="button"
+          class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 transition tabular-nums"
+          :class="
+            filter.customer.trim() === cust.name
+              ? 'border-indigo-500 bg-indigo-600 text-white'
+              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50'
+          "
+          @click="toggleQuickCustomer(cust.name)"
+        >
+          <span class="font-medium">{{ cust.name }}</span>
+          <span class="opacity-80">{{ cust.machines }}台 · ¥{{ formatMoney(cust.amount) }}</span>
+        </button>
+      </div>
+    </div>
+
     <!-- 16-Column Data Table -->
     <div class="relative flex-1 overflow-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-      <table class="min-w-[1620px] w-full border-collapse text-left text-xs">
+      <table
+        class="w-full border-collapse text-left text-xs"
+        :class="hideEmptyCols && hiddenColCount > 0 ? 'min-w-[960px]' : 'min-w-[1620px]'"
+      >
         <thead class="sticky top-0 z-20 bg-slate-100 text-slate-700 shadow-[inset_0_-1px_0_0_rgb(226,232,240)]">
           <tr>
-            <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold w-[96px]">日期</th>
+            <th
+              class="cursor-pointer select-none whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold hover:bg-slate-200/60 w-[104px]"
+              @click="toggleSort('orderDate')"
+            >
+              <span class="inline-flex items-center gap-1">
+                日期
+                <ArrowUp v-if="sortKey === 'orderDate' && sortDir === 'asc'" class="h-3 w-3 text-blue-600" />
+                <ArrowDown v-else-if="sortKey === 'orderDate' && sortDir === 'desc'" class="h-3 w-3 text-blue-600" />
+                <ArrowUpDown v-else class="h-3 w-3 text-slate-400" />
+              </span>
+            </th>
             <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold w-[80px]">业务</th>
             <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold w-[110px]">客户</th>
             <th
-              v-for="cat in HARDWARE_CATEGORIES"
+              v-for="cat in visibleCategories"
               :key="cat"
               class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold"
               :class="cat === '硬盘' || cat === 'CPU' || cat === '内存' ? 'min-w-[145px]' : 'min-w-[105px]'"
             >
               {{ cat }}
             </th>
-            <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold w-[64px]">台数</th>
-            <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold w-[82px]">单台金额</th>
-            <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold w-[90px]">金额</th>
+            <th
+              class="cursor-pointer select-none whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold hover:bg-slate-200/60 w-[72px]"
+              @click="toggleSort('machineQty')"
+            >
+              <span class="inline-flex items-center justify-end gap-1">
+                台数
+                <ArrowUp v-if="sortKey === 'machineQty' && sortDir === 'asc'" class="h-3 w-3 text-blue-600" />
+                <ArrowDown v-else-if="sortKey === 'machineQty' && sortDir === 'desc'" class="h-3 w-3 text-blue-600" />
+                <ArrowUpDown v-else class="h-3 w-3 text-slate-400" />
+              </span>
+            </th>
+            <th
+              class="cursor-pointer select-none whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold hover:bg-slate-200/60 w-[90px]"
+              @click="toggleSort('unitAmount')"
+            >
+              <span class="inline-flex items-center justify-end gap-1">
+                单台金额
+                <ArrowUp v-if="sortKey === 'unitAmount' && sortDir === 'asc'" class="h-3 w-3 text-blue-600" />
+                <ArrowDown v-else-if="sortKey === 'unitAmount' && sortDir === 'desc'" class="h-3 w-3 text-blue-600" />
+                <ArrowUpDown v-else class="h-3 w-3 text-slate-400" />
+              </span>
+            </th>
+            <th
+              class="cursor-pointer select-none whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold hover:bg-slate-200/60 w-[96px]"
+              @click="toggleSort('totalAmount')"
+            >
+              <span class="inline-flex items-center justify-end gap-1">
+                金额
+                <ArrowUp v-if="sortKey === 'totalAmount' && sortDir === 'asc'" class="h-3 w-3 text-blue-600" />
+                <ArrowDown v-else-if="sortKey === 'totalAmount' && sortDir === 'desc'" class="h-3 w-3 text-blue-600" />
+                <ArrowUpDown v-else class="h-3 w-3 text-slate-400" />
+              </span>
+            </th>
             <th class="sticky right-0 z-30 whitespace-nowrap bg-slate-100 px-2.5 py-2.5 text-center font-semibold shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] w-[144px]">
               操作
             </th>
@@ -424,23 +620,25 @@ defineExpose({
         </thead>
 
         <tbody class="divide-y divide-slate-200">
-          <tr v-if="!loading && orders.length === 0">
-            <td colspan="17" class="px-6 py-16 text-center text-sm text-slate-400">
+          <tr v-if="!loading && sortedOrders.length === 0">
+            <td :colspan="7 + visibleCategories.length" class="px-6 py-16 text-center text-sm text-slate-400">
               <div class="mx-auto max-w-sm space-y-2">
                 <p class="font-medium text-slate-500">
                   {{ hasActiveFilter ? '没有符合筛选条件的装机单' : '当前统计周期暂无装机记录' }}
                 </p>
                 <p class="text-xs text-slate-400">
-                  点击右上角「新建装机单」开始录入，支持拼音首字母智能联想与多型号硬盘组合
+                  点击右上角「新建装机单」（或按 ⌘/Ctrl+N）开始录入，支持拼音首字母智能联想与多型号硬盘组合
                 </p>
               </div>
             </td>
           </tr>
 
           <tr
-            v-for="order in orders"
+            v-for="order in sortedOrders"
             :key="order.id"
-            class="group transition-colors hover:bg-blue-50/40"
+            title="双击可快速编辑"
+            class="group cursor-pointer transition-colors hover:bg-blue-50/40"
+            @dblclick="openEdit(order)"
           >
             <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 text-slate-700 tabular-nums">
               {{ order.orderDate }}
@@ -452,7 +650,7 @@ defineExpose({
               {{ order.customer }}
             </td>
             <td
-              v-for="cat in HARDWARE_CATEGORIES"
+              v-for="cat in visibleCategories"
               :key="cat"
               class="border-r border-slate-100 px-2.5 py-2 leading-relaxed text-slate-700"
             >
@@ -468,7 +666,10 @@ defineExpose({
             <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 text-right font-bold text-blue-600 tabular-nums">
               {{ formatMoney(order.totalAmount) }}
             </td>
-            <td class="sticky right-0 z-10 whitespace-nowrap bg-white px-2 py-1.5 text-center shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] group-hover:bg-blue-50/80">
+            <td
+              class="sticky right-0 z-10 whitespace-nowrap bg-white px-2 py-1.5 text-center shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] group-hover:bg-blue-50/80"
+              @dblclick.stop
+            >
               <div class="inline-flex items-center gap-1">
                 <button
                   type="button"
@@ -508,11 +709,11 @@ defineExpose({
         </tbody>
 
         <tfoot
-          v-if="orders.length > 0"
+          v-if="sortedOrders.length > 0"
           class="sticky bottom-0 z-20 bg-slate-100 font-semibold text-slate-900 shadow-[inset_0_1px_0_0_rgb(203,213,225)]"
         >
           <tr>
-            <td colspan="13" class="border-r border-slate-200 px-3 py-2.5 text-left">
+            <td :colspan="3 + visibleCategories.length" class="border-r border-slate-200 px-3 py-2.5 text-left">
               合计（共 {{ summary.orderCount }} 单）
             </td>
             <td class="border-r border-slate-200 px-2.5 py-2.5 text-right tabular-nums">
