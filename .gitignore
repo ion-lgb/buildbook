@@ -1,0 +1,29 @@
+# Wails & Go
+build/bin/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Frontend
+frontend/dist/
+frontend/node_modules/
+frontend/wailsjs/
+
+# Local SQLite database & exported spreadsheets
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.xlsx
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
