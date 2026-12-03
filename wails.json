@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "BuildBook",
+  "outputfilename": "BuildBook",
+  "frontend:install": "npm install",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "ion-lgb",
+    "email": "maxssr6@163.com"
+  },
+  "info": {
+    "companyName": "ion-lgb",
+    "productName": "BuildBook",
+    "productVersion": "1.0.0",
+    "copyright": "Copyright © 2026 ion-lgb",
+    "comments": "面向服务器装配师的轻量级装机统计与提成记账桌面软件"
+  }
+}

@@ -6,11 +6,16 @@ build/bin/
 *.dylib
 *.test
 *.out
+coverage.out
+*.dmg
+*.zip
+*.tar.gz
 
 # Frontend
 frontend/dist/
 frontend/node_modules/
 frontend/wailsjs/
+frontend/package.json.md5
 
 # Local SQLite database & exported spreadsheets
 *.db
