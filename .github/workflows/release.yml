@@ -1,0 +1,124 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Go Unit Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+
+      - name: Run Go unit tests
+        run: go test -v ./...
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS Universal
+            os: macos-latest
+            platform: darwin/universal
+            tags: ''
+            artifact_name: BuildBook-macOS-universal.zip
+          - name: Windows amd64
+            os: windows-latest
+            platform: windows/amd64
+            tags: ''
+            artifact_name: BuildBook-windows-amd64.zip
+          - name: Linux amd64
+            os: ubuntu-24.04
+            platform: linux/amd64
+            tags: '-tags webkit2_41'
+            artifact_name: BuildBook-linux-amd64.tar.gz
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Linux WebKitGTK dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
+
+      - name: Ensure placeholder dist exists for bindings generation
+        shell: bash
+        run: |
+          mkdir -p frontend/dist
+          if [ ! -f frontend/dist/index.html ]; then
+            echo '<!DOCTYPE html><html><body></body></html>' > frontend/dist/index.html
+          fi
+
+      - name: Build Wails application
+        shell: bash
+        run: |
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          wails build -clean -platform ${{ matrix.platform }} ${{ matrix.tags }}
+
+      - name: Package macOS artifact
+        if: runner.os == 'macOS'
+        run: |
+          cd build/bin
+          ditto -c -k --sequesterRsrc --keepParent BuildBook.app "../../${{ matrix.artifact_name }}"
+
+      - name: Package Windows artifact
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "build/bin/BuildBook.exe" -DestinationPath "${{ matrix.artifact_name }}"
+
+      - name: Package Linux artifact
+        if: runner.os == 'Linux'
+        run: |
+          tar -czf "${{ matrix.artifact_name }}" -C build/bin BuildBook
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ matrix.artifact_name }}
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: artifacts/*
