@@ -26,8 +26,29 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: []
   saved: [order: model.OrderDTO]
+  savedAndContinue: [order: model.OrderDTO]
   templateSaved: []
 }>()
+
+const PRESET_STORAGE_KEY = 'buildbook_unit_amount_presets'
+const DEFAULT_PRESETS = [30, 50, 80, 100]
+
+function loadPresets(): number[] {
+  try {
+    const raw = localStorage.getItem(PRESET_STORAGE_KEY)
+    if (!raw) return [...DEFAULT_PRESETS]
+    const parsed = JSON.parse(raw)
+    if (Array.isArray(parsed)) {
+      const nums = parsed
+        .map((v) => Number(v))
+        .filter((n) => Number.isFinite(n) && n > 0)
+      if (nums.length > 0) return Array.from(new Set(nums)).sort((a, b) => a - b)
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return [...DEFAULT_PRESETS]
+}
 
 const dictStore = useDictStore()
 const toast = useToast()
@@ -37,6 +58,37 @@ const selectedTemplateId = ref<string>('')
 const showSaveTemplateBox = ref(false)
 const newTemplateName = ref('')
 const savingTemplate = ref(false)
+const keepBasicOnContinue = ref(true)
+const amountPresets = ref<number[]>(loadPresets())
+const editingPresets = ref(false)
+const newPresetInput = ref<number | null>(null)
+
+function savePresets(list: number[]) {
+  const sorted = Array.from(new Set(list.filter((n) => Number.isFinite(n) && n > 0))).sort(
+    (a, b) => a - b
+  )
+  amountPresets.value = sorted
+  try {
+    localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(sorted))
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function addAmountPreset() {
+  const val = Number(newPresetInput.value)
+  if (!Number.isFinite(val) || val <= 0) {
+    toast.error('请输入大于 0 的金额档位')
+    return
+  }
+  savePresets([...amountPresets.value, val])
+  newPresetInput.value = null
+}
+
+function removeAmountPreset(val: number) {
+  const next = amountPresets.value.filter((n) => n !== val)
+  savePresets(next.length > 0 ? next : [...DEFAULT_PRESETS])
+}
 
 const form = reactive({
   id: 0,
@@ -167,7 +219,7 @@ function collectHardwareItems(): model.HardwareItemInput[] {
   return items
 }
 
-async function handleSave() {
+async function handleSave(continueNext = false) {
   if (!form.orderDate) {
     toast.error('请填写装机日期')
     return
@@ -207,7 +259,22 @@ async function handleSave() {
 
     await dictStore.refreshDict()
     toast.success(props.mode === 'edit' ? '装机单已更新' : '装机单已保存')
-    emit('saved', saved)
+    if (continueNext && props.mode !== 'edit') {
+      emit('savedAndContinue', saved)
+      form.id = 0
+      form.machineQty = 1
+      form.groups = createEmptyGroups()
+      selectedTemplateId.value = ''
+      showSaveTemplateBox.value = false
+      if (!keepBasicOnContinue.value) {
+        form.orderDate = todayString()
+        form.salesperson = ''
+        form.customer = ''
+        form.unitAmount = 0
+      }
+    } else {
+      emit('saved', saved)
+    }
   } catch (err: any) {
     toast.error(err?.message || String(err))
   } finally {
@@ -399,13 +466,58 @@ function onFormKeydown(e: KeyboardEvent) {
               <span class="pt-4 text-sm font-semibold text-slate-400">×</span>
               <div>
                 <label class="mb-0.5 block text-[11px] font-semibold text-slate-500">单台金额 (元)</label>
-                <input
-                  v-model.number="form.unitAmount"
-                  type="number"
-                  min="0"
-                  step="any"
-                  class="w-28 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                />
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <input
+                    v-model.number="form.unitAmount"
+                    type="number"
+                    min="0"
+                    step="any"
+                    class="w-24 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  />
+                  <div class="flex flex-wrap items-center gap-1">
+                    <button
+                      v-for="preset in amountPresets"
+                      :key="preset"
+                      type="button"
+                      class="inline-flex items-center gap-0.5 rounded-md border px-2 py-1 text-xs font-medium tabular-nums transition"
+                      :class="
+                        Number(form.unitAmount) === preset
+                          ? 'border-blue-500 bg-blue-50 text-blue-700'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600'
+                      "
+                      @click="editingPresets ? removeAmountPreset(preset) : (form.unitAmount = preset)"
+                    >
+                      ¥{{ preset }}
+                      <span v-if="editingPresets" class="ml-0.5 text-rose-500">×</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="rounded px-1.5 py-1 text-[11px] text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                      @click="editingPresets = !editingPresets"
+                    >
+                      {{ editingPresets ? '完成' : '自定义' }}
+                    </button>
+                  </div>
+                </div>
+                <div v-if="editingPresets" class="mt-1.5 flex items-center gap-1.5">
+                  <input
+                    v-model.number="newPresetInput"
+                    type="number"
+                    min="1"
+                    step="any"
+                    placeholder="新增金额档位"
+                    class="w-28 rounded border border-slate-300 bg-white px-2 py-0.5 text-xs focus:border-blue-500 focus:outline-none"
+                    @keydown.enter.prevent="addAmountPreset"
+                  />
+                  <button
+                    type="button"
+                    class="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-white hover:bg-slate-700"
+                    @click="addAmountPreset"
+                  >
+                    添加
+                  </button>
+                  <span class="text-[11px] text-slate-400">点击已有档位可移除</span>
+                </div>
               </div>
             </div>
 
@@ -417,29 +529,51 @@ function onFormKeydown(e: KeyboardEvent) {
             </div>
           </div>
 
-          <div class="flex items-center justify-between">
-            <button
-              type="button"
-              class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-              @click="showSaveTemplateBox = !showSaveTemplateBox"
-            >
-              <BookmarkPlus class="h-3.5 w-3.5" />
-              存为模板
-            </button>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-3">
+              <button
+                type="button"
+                class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                @click="showSaveTemplateBox = !showSaveTemplateBox"
+              >
+                <BookmarkPlus class="h-3.5 w-3.5" />
+                存为模板
+              </button>
+              <label
+                v-if="mode !== 'edit'"
+                class="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-600"
+              >
+                <input
+                  v-model="keepBasicOnContinue"
+                  type="checkbox"
+                  class="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                />
+                <span>再录保留日期/业务/客户</span>
+              </label>
+            </div>
 
             <div class="flex items-center gap-2">
               <button
                 type="button"
-                class="rounded-md border border-slate-300 bg-white px-4 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                class="rounded-md border border-slate-300 bg-white px-3.5 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
                 @click="emit('close')"
               >
                 取消
               </button>
               <button
+                v-if="mode !== 'edit'"
                 type="button"
                 :disabled="saving"
-                class="rounded-md bg-blue-600 px-5 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
-                @click="handleSave"
+                class="rounded-md border border-blue-200 bg-blue-50 px-3.5 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+                @click="handleSave(true)"
+              >
+                保存并再录一单
+              </button>
+              <button
+                type="button"
+                :disabled="saving"
+                class="rounded-md bg-blue-600 px-4 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
+                @click="handleSave(false)"
               >
                 {{ saving ? '保存中...' : '保存装机单 (⌘/Ctrl+Enter)' }}
               </button>

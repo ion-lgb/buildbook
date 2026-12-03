@@ -185,6 +185,10 @@ async function handleOrderSaved() {
   await fetchOrders()
 }
 
+async function handleOrderSavedAndContinue() {
+  await fetchOrders()
+}
+
 async function confirmDeleteOrder() {
   if (!pendingDeleteOrder.value) return
   deleting.value = true
@@ -265,6 +269,7 @@ onMounted(() => {
 
 defineExpose({
   refresh: fetchOrders,
+  openCreate,
 })
 </script>
 
@@ -531,6 +536,7 @@ defineExpose({
       :templates="props.templates"
       @close="drawerVisible = false"
       @saved="handleOrderSaved"
+      @saved-and-continue="handleOrderSavedAndContinue"
       @template-saved="emit('templateSaved')"
     />
 
