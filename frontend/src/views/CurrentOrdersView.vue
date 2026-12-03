@@ -1,0 +1,527 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import {
+  Archive,
+  Copy,
+  Download,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Trash2,
+} from 'lucide-vue-next'
+import {
+  ArchiveAndExportExcel,
+  DeleteOrder,
+  DuplicateOrder,
+  ExportActiveToExcel,
+  GetSuggestedArchiveName,
+  ListActiveOrders,
+} from '../../wailsjs/go/main/App'
+import { model } from '../../wailsjs/go/models'
+import ArchiveDialog from '../components/ArchiveDialog.vue'
+import OrderDrawer, { type DrawerMode } from '../components/OrderDrawer.vue'
+import { useToast } from '../composables/useToast'
+import { HARDWARE_CATEGORIES, formatMoney } from '../utils/format'
+
+const props = defineProps<{
+  templates: model.TemplateDTO[]
+  refreshSignal: number
+}>()
+
+const emit = defineEmits<{
+  activeCountChange: [count: number]
+  archived: []
+  templateSaved: []
+}>()
+
+const toast = useToast()
+
+const loading = ref(false)
+const exporting = ref(false)
+const archiving = ref(false)
+
+const orders = ref<model.OrderDTO[]>([])
+const summary = ref<model.SummaryDTO>(
+  new model.SummaryDTO({ orderCount: 0, totalMachines: 0, totalAmount: 0 })
+)
+
+const filter = reactive({
+  keyword: '',
+  salesperson: '',
+  customer: '',
+  startDate: '',
+  endDate: '',
+})
+
+const drawerVisible = ref(false)
+const drawerMode = ref<DrawerMode>('create')
+const editingOrder = ref<model.OrderDTO | null>(null)
+
+const archiveDialogVisible = ref(false)
+const suggestedArchiveName = ref('')
+
+const pendingDeleteOrder = ref<model.OrderDTO | null>(null)
+const deleting = ref(false)
+
+let filterTimer: number | undefined
+
+const hasActiveFilter = computed(() =>
+  Boolean(
+    filter.keyword.trim() ||
+      filter.salesperson.trim() ||
+      filter.customer.trim() ||
+      filter.startDate ||
+      filter.endDate
+  )
+)
+
+async function fetchOrders() {
+  loading.value = true
+  try {
+    const res = await ListActiveOrders(
+      new model.OrderFilter({
+        keyword: filter.keyword.trim(),
+        salesperson: filter.salesperson.trim(),
+        customer: filter.customer.trim(),
+        startDate: filter.startDate,
+        endDate: filter.endDate,
+      })
+    )
+    orders.value = res.orders || []
+    summary.value = res.summary || new model.SummaryDTO({ orderCount: 0, totalMachines: 0, totalAmount: 0 })
+    if (!hasActiveFilter.value) {
+      emit('activeCountChange', summary.value.orderCount)
+    }
+  } catch (err: any) {
+    toast.error(err?.message || String(err))
+  } finally {
+    loading.value = false
+  }
+}
+
+function scheduleFetch() {
+  if (filterTimer) {
+    window.clearTimeout(filterTimer)
+  }
+  filterTimer = window.setTimeout(() => {
+    fetchOrders()
+  }, 180)
+}
+
+function resetFilter() {
+  filter.keyword = ''
+  filter.salesperson = ''
+  filter.customer = ''
+  filter.startDate = ''
+  filter.endDate = ''
+  fetchOrders()
+}
+
+function openCreate() {
+  drawerMode.value = 'create'
+  editingOrder.value = null
+  drawerVisible.value = true
+}
+
+function openEdit(order: model.OrderDTO) {
+  drawerMode.value = 'edit'
+  editingOrder.value = order
+  drawerVisible.value = true
+}
+
+async function openDuplicate(order: model.OrderDTO) {
+  try {
+    const copy = await DuplicateOrder(order.id)
+    drawerMode.value = 'duplicate'
+    editingOrder.value = copy
+    drawerVisible.value = true
+  } catch (err: any) {
+    toast.error(err?.message || String(err))
+  }
+}
+
+async function handleOrderSaved() {
+  drawerVisible.value = false
+  await fetchOrders()
+}
+
+async function confirmDeleteOrder() {
+  if (!pendingDeleteOrder.value) return
+  deleting.value = true
+  try {
+    await DeleteOrder(pendingDeleteOrder.value.id)
+    toast.success('装机单已删除')
+    pendingDeleteOrder.value = null
+    await fetchOrders()
+  } catch (err: any) {
+    toast.error(err?.message || String(err))
+  } finally {
+    deleting.value = false
+  }
+}
+
+async function handleExportOnly() {
+  if (orders.value.length === 0) {
+    toast.info('当前列表没有可导出的装机单')
+    return
+  }
+  exporting.value = true
+  try {
+    const filePath = await ExportActiveToExcel(
+      new model.OrderFilter({
+        keyword: filter.keyword.trim(),
+        salesperson: filter.salesperson.trim(),
+        customer: filter.customer.trim(),
+        startDate: filter.startDate,
+        endDate: filter.endDate,
+      })
+    )
+    if (filePath) {
+      toast.success(`已导出 Excel：${filePath}`)
+    }
+  } catch (err: any) {
+    toast.error(err?.message || String(err))
+  } finally {
+    exporting.value = false
+  }
+}
+
+async function openArchiveDialog() {
+  try {
+    const suggested = await GetSuggestedArchiveName()
+    if (!suggested) {
+      toast.info('当前统计中没有可归档的装机单')
+      return
+    }
+    suggestedArchiveName.value = suggested
+    archiveDialogVisible.value = true
+  } catch (err: any) {
+    toast.error(err?.message || String(err))
+  }
+}
+
+async function handleArchiveConfirm(name: string) {
+  archiving.value = true
+  try {
+    const res = await ArchiveAndExportExcel(name)
+    if (res.cancelled) {
+      toast.info('已取消保存，本次未执行归档')
+      return
+    }
+    archiveDialogVisible.value = false
+    toast.success(`归档「${res.archive.name}」成功，Excel 已导出`)
+    await fetchOrders()
+    emit('archived')
+  } catch (err: any) {
+    toast.error(err?.message || String(err))
+  } finally {
+    archiving.value = false
+  }
+}
+
+onMounted(() => {
+  fetchOrders()
+})
+
+defineExpose({
+  refresh: fetchOrders,
+})
+</script>
+
+<template>
+  <div class="flex h-full flex-col gap-3 overflow-hidden p-4">
+    <!-- Top Summary Cards + Primary Actions -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="grid grid-cols-3 gap-3">
+        <div class="min-w-[130px] rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm">
+          <div class="text-xs font-medium text-slate-500">
+            {{ hasActiveFilter ? '筛选单数' : '当前总单数' }}
+          </div>
+          <div class="mt-0.5 text-xl font-bold text-slate-900 tabular-nums">
+            {{ summary.orderCount }}
+            <span class="text-xs font-normal text-slate-400">单</span>
+          </div>
+        </div>
+        <div class="min-w-[130px] rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm">
+          <div class="text-xs font-medium text-slate-500">
+            {{ hasActiveFilter ? '筛选台数' : '当前总台数' }}
+          </div>
+          <div class="mt-0.5 text-xl font-bold text-slate-900 tabular-nums">
+            {{ summary.totalMachines }}
+            <span class="text-xs font-normal text-slate-400">台</span>
+          </div>
+        </div>
+        <div class="min-w-[160px] rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 shadow-sm">
+          <div class="text-xs font-medium text-blue-700">
+            {{ hasActiveFilter ? '筛选总金额' : '当前总金额' }}
+          </div>
+          <div class="mt-0.5 text-xl font-bold text-blue-600 tabular-nums">
+            ¥ {{ formatMoney(summary.totalAmount) }}
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          :disabled="exporting || orders.length === 0"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          @click="handleExportOnly"
+        >
+          <Download class="h-4 w-4 text-slate-500" />
+          {{ exporting ? '导出中...' : '仅导出 Excel' }}
+        </button>
+        <button
+          type="button"
+          :disabled="archiving || summary.orderCount === 0"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-sm font-medium text-amber-800 shadow-sm transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+          @click="openArchiveDialog"
+        >
+          <Archive class="h-4 w-4 text-amber-600" />
+          归档并导出 Excel
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700"
+          @click="openCreate"
+        >
+          <Plus class="h-4 w-4" />
+          新建装机单
+        </button>
+      </div>
+    </div>
+
+    <!-- Filter Bar -->
+    <div class="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
+      <div class="relative min-w-[200px] flex-1">
+        <Search class="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+        <input
+          v-model="filter.keyword"
+          type="text"
+          placeholder="搜索业务 / 客户 / 硬件型号关键词..."
+          class="w-full rounded-md border border-slate-300 bg-white py-1.5 pl-8 pr-2.5 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+          @input="scheduleFetch"
+        />
+      </div>
+      <input
+        v-model="filter.salesperson"
+        type="text"
+        placeholder="按业务筛选"
+        class="w-28 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:outline-none"
+        @input="scheduleFetch"
+      />
+      <input
+        v-model="filter.customer"
+        type="text"
+        placeholder="按客户筛选"
+        class="w-32 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:outline-none"
+        @input="scheduleFetch"
+      />
+      <div class="flex items-center gap-1.5 text-xs text-slate-500">
+        <span>日期</span>
+        <input
+          v-model="filter.startDate"
+          type="date"
+          class="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
+          @change="fetchOrders"
+        />
+        <span>至</span>
+        <input
+          v-model="filter.endDate"
+          type="date"
+          class="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
+          @change="fetchOrders"
+        />
+      </div>
+      <button
+        v-if="hasActiveFilter"
+        type="button"
+        class="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+        @click="resetFilter"
+      >
+        <RotateCcw class="h-3.5 w-3.5" />
+        重置
+      </button>
+    </div>
+
+    <!-- 16-Column Data Table -->
+    <div class="relative flex-1 overflow-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+      <table class="min-w-[1620px] w-full border-collapse text-left text-xs">
+        <thead class="sticky top-0 z-20 bg-slate-100 text-slate-700 shadow-[inset_0_-1px_0_0_rgb(226,232,240)]">
+          <tr>
+            <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold w-[96px]">日期</th>
+            <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold w-[80px]">业务</th>
+            <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold w-[110px]">客户</th>
+            <th
+              v-for="cat in HARDWARE_CATEGORIES"
+              :key="cat"
+              class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold"
+              :class="cat === '硬盘' || cat === 'CPU' || cat === '内存' ? 'min-w-[145px]' : 'min-w-[105px]'"
+            >
+              {{ cat }}
+            </th>
+            <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold w-[64px]">台数</th>
+            <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold w-[82px]">单台金额</th>
+            <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold w-[90px]">金额</th>
+            <th class="sticky right-0 z-30 whitespace-nowrap bg-slate-100 px-2.5 py-2.5 text-center font-semibold shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] w-[116px]">
+              操作
+            </th>
+          </tr>
+        </thead>
+
+        <tbody class="divide-y divide-slate-200">
+          <tr v-if="!loading && orders.length === 0">
+            <td colspan="17" class="px-6 py-16 text-center text-sm text-slate-400">
+              <div class="mx-auto max-w-sm space-y-2">
+                <p class="font-medium text-slate-500">
+                  {{ hasActiveFilter ? '没有符合筛选条件的装机单' : '当前统计周期暂无装机记录' }}
+                </p>
+                <p class="text-xs text-slate-400">
+                  点击右上角「新建装机单」开始录入，支持拼音首字母智能联想与多型号硬盘组合
+                </p>
+              </div>
+            </td>
+          </tr>
+
+          <tr
+            v-for="order in orders"
+            :key="order.id"
+            class="group transition-colors hover:bg-blue-50/40"
+          >
+            <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 text-slate-700 tabular-nums">
+              {{ order.orderDate }}
+            </td>
+            <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 font-medium text-slate-900">
+              {{ order.salesperson }}
+            </td>
+            <td class="border-r border-slate-100 px-2.5 py-2 font-medium text-slate-800">
+              {{ order.customer }}
+            </td>
+            <td
+              v-for="cat in HARDWARE_CATEGORIES"
+              :key="cat"
+              class="border-r border-slate-100 px-2.5 py-2 leading-relaxed text-slate-700"
+            >
+              <span v-if="order.hardwareSummary?.[cat]">{{ order.hardwareSummary[cat] }}</span>
+              <span v-else class="text-slate-300">-</span>
+            </td>
+            <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 text-right font-semibold text-slate-900 tabular-nums">
+              {{ order.machineQty }}
+            </td>
+            <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 text-right text-slate-700 tabular-nums">
+              {{ formatMoney(order.unitAmount) }}
+            </td>
+            <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 text-right font-bold text-blue-600 tabular-nums">
+              {{ formatMoney(order.totalAmount) }}
+            </td>
+            <td class="sticky right-0 z-10 whitespace-nowrap bg-white px-2 py-1.5 text-center shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] group-hover:bg-blue-50/80">
+              <div class="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  title="复制为新单"
+                  class="rounded p-1 text-slate-500 hover:bg-blue-100 hover:text-blue-700"
+                  @click="openDuplicate(order)"
+                >
+                  <Copy class="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  title="编辑"
+                  class="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-800"
+                  @click="openEdit(order)"
+                >
+                  <Pencil class="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  title="删除"
+                  class="rounded p-1 text-slate-400 hover:bg-rose-100 hover:text-rose-600"
+                  @click="pendingDeleteOrder = order"
+                >
+                  <Trash2 class="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+
+        <tfoot
+          v-if="orders.length > 0"
+          class="sticky bottom-0 z-20 bg-slate-100 font-semibold text-slate-900 shadow-[inset_0_1px_0_0_rgb(203,213,225)]"
+        >
+          <tr>
+            <td colspan="13" class="border-r border-slate-200 px-3 py-2.5 text-left">
+              合计（共 {{ summary.orderCount }} 单）
+            </td>
+            <td class="border-r border-slate-200 px-2.5 py-2.5 text-right tabular-nums">
+              {{ summary.totalMachines }}
+            </td>
+            <td class="border-r border-slate-200 px-2.5 py-2.5 text-right text-slate-400">-</td>
+            <td class="border-r border-slate-200 px-2.5 py-2.5 text-right text-blue-700 tabular-nums">
+              ¥ {{ formatMoney(summary.totalAmount) }}
+            </td>
+            <td class="sticky right-0 z-30 bg-slate-100 px-2.5 py-2.5"></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+
+    <!-- Order Create / Edit / Duplicate Drawer -->
+    <OrderDrawer
+      :visible="drawerVisible"
+      :mode="drawerMode"
+      :initial-order="editingOrder"
+      :templates="props.templates"
+      @close="drawerVisible = false"
+      @saved="handleOrderSaved"
+      @template-saved="emit('templateSaved')"
+    />
+
+    <!-- Archive Confirmation Dialog -->
+    <ArchiveDialog
+      :visible="archiveDialogVisible"
+      :suggested-name="suggestedArchiveName"
+      :summary="summary"
+      :submitting="archiving"
+      @close="archiveDialogVisible = false"
+      @confirm="handleArchiveConfirm"
+    />
+
+    <!-- Delete Confirmation Modal -->
+    <Teleport to="body">
+      <div
+        v-if="pendingDeleteOrder"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+      >
+        <div class="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl">
+          <h3 class="text-base font-semibold text-slate-900">确认删除装机单？</h3>
+          <p class="mt-2 text-sm text-slate-600">
+            将删除 {{ pendingDeleteOrder.orderDate }} · {{ pendingDeleteOrder.salesperson }} ·
+            {{ pendingDeleteOrder.customer }}（{{ pendingDeleteOrder.machineQty }} 台，¥{{
+              formatMoney(pendingDeleteOrder.totalAmount)
+            }}），删除后不可恢复。
+          </p>
+          <div class="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              :disabled="deleting"
+              class="rounded-md border border-slate-300 px-3.5 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+              @click="pendingDeleteOrder = null"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              :disabled="deleting"
+              class="rounded-md bg-rose-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-50"
+              @click="confirmDeleteOrder"
+            >
+              {{ deleting ? '删除中...' : '确认删除' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+  </div>
+</template>
