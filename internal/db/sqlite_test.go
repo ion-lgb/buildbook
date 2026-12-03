@@ -112,3 +112,32 @@ func TestOpenSchemaBackupAndRestore(t *testing.T) {
 		t.Fatalf("expected 1 order and 1 hardware item after restore, got orders=%d hw=%d", restoredOrders, restoredHW)
 	}
 }
+
+func TestAutoBackupAndPruning(t *testing.T) {
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "buildbook.db")
+
+	store, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer store.Close()
+
+	// Create 4 auto-backups with maxKeep=2, verifying only 2 remain.
+	for i := 0; i < 4; i++ {
+		if _, err := store.AutoBackup("before-archive", 2); err != nil {
+			t.Fatalf("AutoBackup %d failed: %v", i, err)
+		}
+	}
+
+	backups, err := store.ListAutoBackups()
+	if err != nil {
+		t.Fatalf("ListAutoBackups failed: %v", err)
+	}
+	if len(backups) != 2 {
+		t.Fatalf("expected 2 auto-backups after pruning, got %d: %+v", len(backups), backups)
+	}
+	if backups[0].SizeBytes == 0 || backups[0].Path == "" {
+		t.Fatalf("unexpected backup metadata: %+v", backups[0])
+	}
+}

@@ -7,9 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
+	"time"
 
+	"buildbook/internal/model"
 	_ "modernc.org/sqlite"
 )
 
@@ -159,6 +162,125 @@ func (s *Store) Path() string {
 // DataDir returns the directory containing the SQLite database file.
 func (s *Store) DataDir() string {
 	return filepath.Dir(s.Path())
+}
+
+// BackupsDir returns the directory used for automatic SQLite backup snapshots.
+func (s *Store) BackupsDir() string {
+	return filepath.Join(s.DataDir(), "backups")
+}
+
+// AutoBackup writes a timestamped snapshot to BackupsDir and prunes old auto-backups beyond maxKeep.
+func (s *Store) AutoBackup(reason string, maxKeep int) (string, error) {
+	dir := s.BackupsDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("create backups directory: %w", err)
+	}
+
+	tag := strings.TrimSpace(reason)
+	if tag == "" {
+		tag = "auto"
+	}
+	tag = strings.NewReplacer("/", "-", "\\", "-", " ", "-").Replace(tag)
+
+	stamp := time.Now().Format("20060102-150405")
+	base := fmt.Sprintf("buildbook-auto-%s-%s", stamp, tag)
+	destPath := filepath.Join(dir, base+".db")
+	for suffix := 2; ; suffix++ {
+		if _, err := os.Stat(destPath); os.IsNotExist(err) {
+			break
+		}
+		destPath = filepath.Join(dir, fmt.Sprintf("%s-%d.db", base, suffix))
+	}
+
+	if err := s.BackupTo(destPath); err != nil {
+		return "", err
+	}
+
+	if maxKeep > 0 {
+		if err := pruneAutoBackups(dir, maxKeep); err != nil {
+			return destPath, err
+		}
+	}
+	return destPath, nil
+}
+
+// ListAutoBackups returns backup snapshots in BackupsDir sorted newest first.
+func (s *Store) ListAutoBackups() ([]model.BackupFileDTO, error) {
+	dir := s.BackupsDir()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return make([]model.BackupFileDTO, 0), nil
+		}
+		return nil, fmt.Errorf("read backups directory: %w", err)
+	}
+
+	files := make([]model.BackupFileDTO, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasSuffix(strings.ToLower(name), ".db") {
+			continue
+		}
+		info, infoErr := entry.Info()
+		if infoErr != nil {
+			continue
+		}
+		files = append(files, model.BackupFileDTO{
+			Name:      name,
+			Path:      filepath.Join(dir, name),
+			SizeBytes: info.Size(),
+			ModTime:   info.ModTime().Format("2006-01-02 15:04:05"),
+		})
+	}
+
+	sort.Slice(files, func(i, j int) bool {
+		if files[i].ModTime != files[j].ModTime {
+			return files[i].ModTime > files[j].ModTime
+		}
+		return files[i].Name > files[j].Name
+	})
+	return files, nil
+}
+
+func pruneAutoBackups(dir string, maxKeep int) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("read backups directory for pruning: %w", err)
+	}
+	type backupEntry struct {
+		name    string
+		modTime time.Time
+	}
+	var autoFiles []backupEntry
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if strings.HasPrefix(name, "buildbook-auto-") && strings.HasSuffix(strings.ToLower(name), ".db") {
+			info, infoErr := e.Info()
+			if infoErr != nil {
+				continue
+			}
+			autoFiles = append(autoFiles, backupEntry{name: name, modTime: info.ModTime()})
+		}
+	}
+	if len(autoFiles) <= maxKeep {
+		return nil
+	}
+	sort.Slice(autoFiles, func(i, j int) bool {
+		if !autoFiles[i].modTime.Equal(autoFiles[j].modTime) {
+			return autoFiles[i].modTime.After(autoFiles[j].modTime)
+		}
+		return autoFiles[i].name > autoFiles[j].name
+	})
+	for _, stale := range autoFiles[maxKeep:] {
+		_ = os.Remove(filepath.Join(dir, stale.name))
+	}
+	return nil
 }
 
 // Close closes the underlying database connection.

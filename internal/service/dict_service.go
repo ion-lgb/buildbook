@@ -74,6 +74,11 @@ func (s *DictService) ListAllDictMap() (map[string][]model.DictItemDTO, error) {
 
 // UpdateDictItem renames a dictionary entry, merging counts if the corrected value already exists in the same type.
 func (s *DictService) UpdateDictItem(id int64, newValue string) error {
+	return s.UpdateDictItemWithSync(id, newValue, false)
+}
+
+// UpdateDictItemWithSync renames or merges a dictionary entry and optionally updates matching historical orders.
+func (s *DictService) UpdateDictItemWithSync(id int64, newValue string, syncOrders bool) error {
 	if id <= 0 {
 		return fmt.Errorf("无效的词条 ID")
 	}
@@ -120,17 +125,49 @@ func (s *DictService) UpdateDictItem(id int64, newValue string) error {
 			if _, execErr := tx.Exec(`DELETE FROM autocomplete_dict WHERE id = ?`, id); execErr != nil {
 				return fmt.Errorf("delete merged dict item: %w", execErr)
 			}
-			return nil
-		}
-		if err != sql.ErrNoRows {
+		} else if err != sql.ErrNoRows {
 			return fmt.Errorf("check target dict item: %w", err)
+		} else {
+			if _, execErr := tx.Exec(`UPDATE autocomplete_dict SET value = ? WHERE id = ?`, trimmed, id); execErr != nil {
+				return fmt.Errorf("update dict item value: %w", execErr)
+			}
 		}
 
-		if _, execErr := tx.Exec(`UPDATE autocomplete_dict SET value = ? WHERE id = ?`, trimmed, id); execErr != nil {
-			return fmt.Errorf("update dict item value: %w", execErr)
+		if syncOrders {
+			if err := syncOrderValueTx(tx, dictType, oldValue, trimmed); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
+}
+
+func syncOrderValueTx(tx *sql.Tx, dictType, oldValue, newValue string) error {
+	switch {
+	case dictType == model.DictTypeSalesperson:
+		if _, err := tx.Exec(
+			`UPDATE assembly_orders SET salesperson = ?, updated_at = CURRENT_TIMESTAMP WHERE salesperson = ?`,
+			newValue, oldValue,
+		); err != nil {
+			return fmt.Errorf("sync salesperson in orders: %w", err)
+		}
+	case dictType == model.DictTypeCustomer:
+		if _, err := tx.Exec(
+			`UPDATE assembly_orders SET customer = ?, updated_at = CURRENT_TIMESTAMP WHERE customer = ?`,
+			newValue, oldValue,
+		); err != nil {
+			return fmt.Errorf("sync customer in orders: %w", err)
+		}
+	case strings.HasPrefix(dictType, "hw:"):
+		category := strings.TrimPrefix(dictType, "hw:")
+		if _, err := tx.Exec(
+			`UPDATE order_hardware_items SET model_name = ? WHERE category = ? AND model_name = ?`,
+			newValue, category, oldValue,
+		); err != nil {
+			return fmt.Errorf("sync hardware model in orders: %w", err)
+		}
+	}
+	return nil
 }
 
 // DeleteDictItem deletes a dictionary entry by ID.

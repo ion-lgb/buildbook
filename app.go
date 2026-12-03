@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -24,6 +25,7 @@ type App struct {
 	dictService     *service.DictService
 	templateService *service.TemplateService
 	exportService   *service.ExportService
+	statsService    *service.StatsService
 	initErr         error
 }
 
@@ -51,6 +53,7 @@ func (a *App) startup(ctx context.Context) {
 	a.dictService = service.NewDictService(store)
 	a.templateService = service.NewTemplateService(store)
 	a.exportService = service.NewExportService()
+	a.statsService = service.NewStatsService(store)
 }
 
 func (a *App) shutdown(ctx context.Context) {
@@ -121,11 +124,12 @@ func (a *App) GetSuggestedArchiveName() (string, error) {
 	return a.archiveService.GetSuggestedArchiveName()
 }
 
-// ArchiveActiveOrders archives all currently active orders under name.
+// ArchiveActiveOrders archives all currently active orders under name after creating an automatic backup.
 func (a *App) ArchiveActiveOrders(name string) (model.ArchiveDTO, error) {
 	if err := a.ensureReady(); err != nil {
 		return model.ArchiveDTO{}, err
 	}
+	_, _ = a.store.AutoBackup("before-archive", 15)
 	return a.archiveService.ArchiveActiveOrders(name)
 }
 
@@ -153,6 +157,31 @@ func (a *App) UnarchiveBatch(archiveID int64) error {
 	return a.archiveService.UnarchiveBatch(archiveID)
 }
 
+// RenameArchive updates the display name of an existing archive batch.
+func (a *App) RenameArchive(archiveID int64, newName string) (model.ArchiveDTO, error) {
+	if err := a.ensureReady(); err != nil {
+		return model.ArchiveDTO{}, err
+	}
+	return a.archiveService.RenameArchive(archiveID, newName)
+}
+
+// SearchArchivedOrders searches orders across all historical archive batches.
+func (a *App) SearchArchivedOrders(filter model.OrderFilter) (model.ArchivedSearchResponse, error) {
+	if err := a.ensureReady(); err != nil {
+		return model.ArchivedSearchResponse{}, err
+	}
+	return a.archiveService.SearchArchivedOrders(filter)
+}
+
+// GetMultiArchiveOrders returns chronological orders across multiple selected archive batches.
+func (a *App) GetMultiArchiveOrders(archiveIDs []int64) ([]model.OrderDTO, error) {
+	if err := a.ensureReady(); err != nil {
+		return nil, err
+	}
+	_, orders, err := a.archiveService.GetMultiArchiveOrders(archiveIDs)
+	return orders, err
+}
+
 // --- DictService bindings ---
 
 // ListDictItems returns dictionary entries for a specific dictType (or all when empty).
@@ -177,6 +206,24 @@ func (a *App) UpdateDictItem(id int64, newValue string) error {
 		return err
 	}
 	return a.dictService.UpdateDictItem(id, newValue)
+}
+
+// UpdateDictItemWithSync renames or merges a dictionary entry and optionally syncs historical orders.
+func (a *App) UpdateDictItemWithSync(id int64, newValue string, syncOrders bool) error {
+	if err := a.ensureReady(); err != nil {
+		return err
+	}
+	return a.dictService.UpdateDictItemWithSync(id, newValue, syncOrders)
+}
+
+// --- StatsService bindings ---
+
+// GetAnalytics returns grouped salesperson/customer breakdowns and archive batch trends.
+func (a *App) GetAnalytics(scope string) (model.AnalyticsResponse, error) {
+	if err := a.ensureReady(); err != nil {
+		return model.AnalyticsResponse{}, err
+	}
+	return a.statsService.GetAnalytics(scope)
 }
 
 // DeleteDictItem deletes a dictionary entry.
@@ -327,6 +374,8 @@ func (a *App) ArchiveAndExportExcel(name string) (model.ArchiveExportResponse, e
 		return model.ArchiveExportResponse{}, err
 	}
 
+	_, _ = a.store.AutoBackup("before-archive", 15)
+
 	archive, err := a.archiveService.ArchiveActiveOrders(archiveName)
 	if err != nil {
 		return model.ArchiveExportResponse{}, err
@@ -335,6 +384,46 @@ func (a *App) ArchiveAndExportExcel(name string) (model.ArchiveExportResponse, e
 		Archive:  archive,
 		FilePath: savePath,
 	}, nil
+}
+
+// ExportMultipleArchivesToExcel merges selected archive batches into one Excel workbook.
+func (a *App) ExportMultipleArchivesToExcel(archiveIDs []int64) (string, error) {
+	if err := a.ensureReady(); err != nil {
+		return "", err
+	}
+	archives, orders, err := a.archiveService.GetMultiArchiveOrders(archiveIDs)
+	if err != nil {
+		return "", err
+	}
+	if len(orders) == 0 {
+		return "", fmt.Errorf("选中的归档批次中没有装机记录")
+	}
+
+	title := fmt.Sprintf("装机合并统计（%s 至 %s，共 %d 批）", orders[0].OrderDate, orders[len(orders)-1].OrderDate, len(archives))
+	if len(archives) == 1 && strings.TrimSpace(archives[0].Name) != "" {
+		title = archives[0].Name
+	}
+	defaultName := sanitizeFileName(title) + ".xlsx"
+
+	savePath, err := wailsRuntime.SaveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+		Title:           "合并导出归档 Excel",
+		DefaultFilename: defaultName,
+		Filters: []wailsRuntime.FileFilter{
+			{DisplayName: "Excel 工作簿 (*.xlsx)", Pattern: "*.xlsx"},
+		},
+	})
+	if err != nil {
+		return "", fmt.Errorf("打开保存对话框失败: %w", err)
+	}
+	if savePath == "" {
+		return "", nil
+	}
+	savePath = ensureXLSXExt(savePath)
+
+	if err := a.exportService.ExportOrdersToFile(title, orders, savePath); err != nil {
+		return "", err
+	}
+	return savePath, nil
 }
 
 // GetDataDir returns the directory path holding buildbook.db.
@@ -350,7 +439,44 @@ func (a *App) OpenDataDir() error {
 	if err := a.ensureReady(); err != nil {
 		return err
 	}
-	dir := a.store.DataDir()
+	return openDirInOS(a.store.DataDir())
+}
+
+// OpenBackupsDir ensures the automatic backups directory exists and opens it in the OS file manager.
+func (a *App) OpenBackupsDir() error {
+	if err := a.ensureReady(); err != nil {
+		return err
+	}
+	dir := a.store.BackupsDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("创建备份目录失败: %w", err)
+	}
+	return openDirInOS(dir)
+}
+
+// ListAutoBackups lists automatic and snapshot .db files in the backups directory.
+func (a *App) ListAutoBackups() ([]model.BackupFileDTO, error) {
+	if err := a.ensureReady(); err != nil {
+		return nil, err
+	}
+	return a.store.ListAutoBackups()
+}
+
+// RestoreFromBackupPath restores the active database from a snapshot inside the backups directory.
+func (a *App) RestoreFromBackupPath(path string) error {
+	if err := a.ensureReady(); err != nil {
+		return err
+	}
+	cleanTarget := filepath.Clean(path)
+	cleanDir := filepath.Clean(a.store.BackupsDir())
+	rel, err := filepath.Rel(cleanDir, cleanTarget)
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		return fmt.Errorf("只能从自动备份目录恢复快照文件")
+	}
+	return a.store.RestoreFrom(cleanTarget)
+}
+
+func openDirInOS(dir string) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":
@@ -361,7 +487,7 @@ func (a *App) OpenDataDir() error {
 		cmd = exec.Command("xdg-open", dir)
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("打开数据目录失败: %w", err)
+		return fmt.Errorf("打开目录失败: %w", err)
 	}
 	return nil
 }

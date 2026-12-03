@@ -199,3 +199,236 @@ func (s *ArchiveService) UnarchiveBatch(archiveID int64) error {
 		return nil
 	})
 }
+
+// RenameArchive updates the display name of an existing archive batch.
+func (s *ArchiveService) RenameArchive(archiveID int64, newName string) (model.ArchiveDTO, error) {
+	var updated model.ArchiveDTO
+	if archiveID <= 0 {
+		return updated, fmt.Errorf("无效的归档批次 ID")
+	}
+	trimmed := strings.TrimSpace(newName)
+	if trimmed == "" {
+		return updated, fmt.Errorf("归档名称不能为空")
+	}
+
+	err := s.store.WithWrite(func(tx *sql.Tx) error {
+		res, err := tx.Exec(`UPDATE archives SET name = ? WHERE id = ?`, trimmed, archiveID)
+		if err != nil {
+			return fmt.Errorf("rename archive: %w", err)
+		}
+		affected, _ := res.RowsAffected()
+		if affected == 0 {
+			return fmt.Errorf("归档批次 #%d 不存在", archiveID)
+		}
+		return tx.QueryRow(
+			`SELECT id, name, start_date, end_date, order_count, total_machines, total_amount, archived_at
+			 FROM archives WHERE id = ?`,
+			archiveID,
+		).Scan(
+			&updated.ID, &updated.Name, &updated.StartDate, &updated.EndDate,
+			&updated.OrderCount, &updated.TotalMachines, &updated.TotalAmount, &updated.ArchivedAt,
+		)
+	})
+	return updated, err
+}
+
+// SearchArchivedOrders searches across all archived orders by date range, salesperson, customer, or keyword.
+func (s *ArchiveService) SearchArchivedOrders(filter model.OrderFilter) (model.ArchivedSearchResponse, error) {
+	resp := model.ArchivedSearchResponse{
+		Orders: make([]model.ArchivedOrderDTO, 0),
+	}
+
+	err := s.store.WithRead(func(conn *sql.DB) error {
+		conditions := []string{"o.archive_id IS NOT NULL"}
+		var args []interface{}
+
+		if start := strings.TrimSpace(filter.StartDate); start != "" {
+			conditions = append(conditions, "o.order_date >= ?")
+			args = append(args, start)
+		}
+		if end := strings.TrimSpace(filter.EndDate); end != "" {
+			conditions = append(conditions, "o.order_date <= ?")
+			args = append(args, end)
+		}
+		if sp := strings.TrimSpace(filter.Salesperson); sp != "" {
+			conditions = append(conditions, "LOWER(o.salesperson) LIKE LOWER(?)")
+			args = append(args, "%"+sp+"%")
+		}
+		if cust := strings.TrimSpace(filter.Customer); cust != "" {
+			conditions = append(conditions, "LOWER(o.customer) LIKE LOWER(?)")
+			args = append(args, "%"+cust+"%")
+		}
+		if kw := strings.TrimSpace(filter.Keyword); kw != "" {
+			like := "%" + kw + "%"
+			conditions = append(conditions, `(
+				LOWER(o.salesperson) LIKE LOWER(?)
+				OR LOWER(o.customer) LIKE LOWER(?)
+				OR LOWER(a.name) LIKE LOWER(?)
+				OR o.order_date LIKE ?
+				OR EXISTS (
+					SELECT 1 FROM order_hardware_items h
+					WHERE h.order_id = o.id AND LOWER(h.model_name) LIKE LOWER(?)
+				)
+			)`)
+			args = append(args, like, like, like, like, like)
+		}
+
+		query := fmt.Sprintf(
+			`SELECT o.id, o.archive_id, a.name, o.order_date, o.salesperson, o.customer,
+			        o.machine_qty, o.unit_amount, o.total_amount, o.created_at, o.updated_at
+			 FROM assembly_orders o
+			 INNER JOIN archives a ON o.archive_id = a.id
+			 WHERE %s
+			 ORDER BY o.order_date DESC, o.id DESC`,
+			strings.Join(conditions, " AND "),
+		)
+
+		rows, err := conn.Query(query, args...)
+		if err != nil {
+			return fmt.Errorf("search archived orders: %w", err)
+		}
+		defer rows.Close()
+
+		orderIDs := make([]int64, 0)
+		for rows.Next() {
+			var o model.ArchivedOrderDTO
+			if err := rows.Scan(
+				&o.ID, &o.ArchiveID, &o.ArchiveName, &o.OrderDate, &o.Salesperson, &o.Customer,
+				&o.MachineQty, &o.UnitAmount, &o.TotalAmount, &o.CreatedAt, &o.UpdatedAt,
+			); err != nil {
+				return fmt.Errorf("scan archived order: %w", err)
+			}
+			o.HardwareItems = make([]model.HardwareItemDTO, 0)
+			resp.Orders = append(resp.Orders, o)
+			orderIDs = append(orderIDs, o.ID)
+			resp.Summary.OrderCount++
+			resp.Summary.TotalMachines += o.MachineQty
+			resp.Summary.TotalAmount = model.RoundMoney(resp.Summary.TotalAmount + o.TotalAmount)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("iterate archived orders: %w", err)
+		}
+
+		itemsMap, err := loadHardwareItemsMap(conn, orderIDs)
+		if err != nil {
+			return err
+		}
+		for i := range resp.Orders {
+			if items, ok := itemsMap[resp.Orders[i].ID]; ok {
+				resp.Orders[i].HardwareItems = items
+			}
+			resp.Orders[i].HardwareSummary = model.BuildHardwareSummary(resp.Orders[i].HardwareItems)
+		}
+		return nil
+	})
+	return resp, err
+}
+
+// GetMultiArchiveOrders returns the selected archives and all their orders sorted chronologically.
+func (s *ArchiveService) GetMultiArchiveOrders(archiveIDs []int64) ([]model.ArchiveDTO, []model.OrderDTO, error) {
+	seen := make(map[int64]bool, len(archiveIDs))
+	uniqueIDs := make([]int64, 0, len(archiveIDs))
+	for _, id := range archiveIDs {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			uniqueIDs = append(uniqueIDs, id)
+		}
+	}
+	if len(uniqueIDs) == 0 {
+		return nil, nil, fmt.Errorf("请至少选择一个归档批次")
+	}
+
+	archives := make([]model.ArchiveDTO, 0, len(uniqueIDs))
+	orders := make([]model.OrderDTO, 0)
+
+	err := s.store.WithRead(func(conn *sql.DB) error {
+		placeholders := make([]string, len(uniqueIDs))
+		args := make([]interface{}, len(uniqueIDs))
+		for i, id := range uniqueIDs {
+			placeholders[i] = "?"
+			args[i] = id
+		}
+		inClause := strings.Join(placeholders, ",")
+
+		archRows, err := conn.Query(
+			fmt.Sprintf(
+				`SELECT id, name, start_date, end_date, order_count, total_machines, total_amount, archived_at
+				 FROM archives WHERE id IN (%s) ORDER BY start_date ASC, id ASC`,
+				inClause,
+			),
+			args...,
+		)
+		if err != nil {
+			return fmt.Errorf("query selected archives: %w", err)
+		}
+		defer archRows.Close()
+
+		for archRows.Next() {
+			var a model.ArchiveDTO
+			if err := archRows.Scan(
+				&a.ID, &a.Name, &a.StartDate, &a.EndDate,
+				&a.OrderCount, &a.TotalMachines, &a.TotalAmount, &a.ArchivedAt,
+			); err != nil {
+				return fmt.Errorf("scan archive: %w", err)
+			}
+			archives = append(archives, a)
+		}
+		if err := archRows.Err(); err != nil {
+			return fmt.Errorf("iterate archives: %w", err)
+		}
+		if len(archives) == 0 {
+			return fmt.Errorf("未找到选中的归档批次")
+		}
+
+		orderRows, err := conn.Query(
+			fmt.Sprintf(
+				`SELECT o.id, o.archive_id, o.order_date, o.salesperson, o.customer,
+				        o.machine_qty, o.unit_amount, o.total_amount, o.created_at, o.updated_at
+				 FROM assembly_orders o
+				 WHERE o.archive_id IN (%s)
+				 ORDER BY o.order_date ASC, o.id ASC`,
+				inClause,
+			),
+			args...,
+		)
+		if err != nil {
+			return fmt.Errorf("query multi-archive orders: %w", err)
+		}
+		defer orderRows.Close()
+
+		orderIDs := make([]int64, 0)
+		for orderRows.Next() {
+			var o model.OrderDTO
+			var arch sql.NullInt64
+			if err := orderRows.Scan(
+				&o.ID, &arch, &o.OrderDate, &o.Salesperson, &o.Customer,
+				&o.MachineQty, &o.UnitAmount, &o.TotalAmount, &o.CreatedAt, &o.UpdatedAt,
+			); err != nil {
+				return fmt.Errorf("scan order: %w", err)
+			}
+			if arch.Valid {
+				val := arch.Int64
+				o.ArchiveID = &val
+			}
+			o.HardwareItems = make([]model.HardwareItemDTO, 0)
+			orders = append(orders, o)
+			orderIDs = append(orderIDs, o.ID)
+		}
+		if err := orderRows.Err(); err != nil {
+			return fmt.Errorf("iterate orders: %w", err)
+		}
+
+		itemsMap, err := loadHardwareItemsMap(conn, orderIDs)
+		if err != nil {
+			return err
+		}
+		for i := range orders {
+			if items, ok := itemsMap[orders[i].ID]; ok {
+				orders[i].HardwareItems = items
+			}
+			orders[i].HardwareSummary = model.BuildHardwareSummary(orders[i].HardwareItems)
+		}
+		return nil
+	})
+	return archives, orders, err
+}

@@ -199,3 +199,65 @@ type SaveTemplateReq struct {
 	Items             []HardwareItemInput `json:"items"`
 	DefaultUnitAmount float64             `json:"defaultUnitAmount"`
 }
+
+// BackupFileDTO describes a local SQLite backup snapshot in the backups directory.
+type BackupFileDTO struct {
+	Name      string `json:"name"`
+	Path      string `json:"path"`
+	SizeBytes int64  `json:"sizeBytes"`
+	ModTime   string `json:"modTime"`
+}
+
+// ArchivedOrderDTO represents an order returned by cross-archive global search.
+type ArchivedOrderDTO struct {
+	ID              int64             `json:"id"`
+	ArchiveID       int64             `json:"archiveId"`
+	ArchiveName     string            `json:"archiveName"`
+	OrderDate       string            `json:"orderDate"`
+	Salesperson     string            `json:"salesperson"`
+	Customer        string            `json:"customer"`
+	MachineQty      int               `json:"machineQty"`
+	UnitAmount      float64           `json:"unitAmount"`
+	TotalAmount     float64           `json:"totalAmount"`
+	HardwareItems   []HardwareItemDTO `json:"hardwareItems"`
+	HardwareSummary map[string]string `json:"hardwareSummary"`
+	CreatedAt       string            `json:"createdAt"`
+	UpdatedAt       string            `json:"updatedAt"`
+}
+
+// ArchivedSearchResponse wraps cross-archive search results and their summary totals.
+type ArchivedSearchResponse struct {
+	Orders  []ArchivedOrderDTO `json:"orders"`
+	Summary SummaryDTO         `json:"summary"`
+}
+
+// GroupStatDTO holds aggregated counts and amounts for a salesperson or customer.
+type GroupStatDTO struct {
+	Name          string  `json:"name"`
+	OrderCount    int     `json:"orderCount"`
+	TotalMachines int     `json:"totalMachines"`
+	GpuMachines   int     `json:"gpuMachines"`
+	TotalAmount   float64 `json:"totalAmount"`
+}
+
+// ArchiveTrendDTO summarizes a historical archive batch for trend visualization.
+type ArchiveTrendDTO struct {
+	ArchiveID     int64   `json:"archiveId"`
+	Name          string  `json:"name"`
+	StartDate     string  `json:"startDate"`
+	EndDate       string  `json:"endDate"`
+	OrderCount    int     `json:"orderCount"`
+	TotalMachines int     `json:"totalMachines"`
+	GpuMachines   int     `json:"gpuMachines"`
+	TotalAmount   float64 `json:"totalAmount"`
+}
+
+// AnalyticsResponse holds grouped statistics and historical archive trends.
+type AnalyticsResponse struct {
+	Scope         string            `json:"scope"`
+	Summary       SummaryDTO        `json:"summary"`
+	GpuMachines   int               `json:"gpuMachines"`
+	BySalesperson []GroupStatDTO    `json:"bySalesperson"`
+	ByCustomer    []GroupStatDTO    `json:"byCustomer"`
+	Trends        []ArchiveTrendDTO `json:"trends"`
+}

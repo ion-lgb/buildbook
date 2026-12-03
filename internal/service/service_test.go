@@ -397,3 +397,129 @@ func TestExportExcelReadBack(t *testing.T) {
 		t.Fatalf("expected summary D5 formula SUM(D3:D4), got %q", salesSumFormula)
 	}
 }
+
+func TestArchiveRenameSearchMultiAndStatsAndDictSync(t *testing.T) {
+	store, ordersSvc, archiveSvc, dictSvc, _, _ := setupTestServices(t)
+	statsSvc := NewStatsService(store)
+
+	// Batch 1 orders: 1 GPU order + 1 non-GPU order.
+	_, err := ordersSvc.CreateOrder(model.SaveOrderReq{
+		OrderDate:   "2026-11-10",
+		Salesperson: "高陈龙",
+		Customer:    "甲科技",
+		MachineQty:  2,
+		UnitAmount:  40,
+		HardwareItems: []model.HardwareItemInput{
+			{Category: "CPU", ModelName: "8480+", Quantity: 2},
+			{Category: "GPU", ModelName: "4090", Quantity: 2},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder 1: %v", err)
+	}
+	batch1, err := archiveSvc.ArchiveActiveOrders("11月上旬")
+	if err != nil {
+		t.Fatalf("ArchiveActiveOrders 1: %v", err)
+	}
+
+	// Rename archive.
+	renamed, err := archiveSvc.RenameArchive(batch1.ID, "2026年11月上旬结算")
+	if err != nil {
+		t.Fatalf("RenameArchive: %v", err)
+	}
+	if renamed.Name != "2026年11月上旬结算" {
+		t.Fatalf("unexpected renamed archive: %+v", renamed)
+	}
+
+	// Batch 2 orders: typo "409O" (letter O instead of 0) to test DictSync.
+	_, err = ordersSvc.CreateOrder(model.SaveOrderReq{
+		OrderDate:   "2026-12-01",
+		Salesperson: "黄文潮",
+		Customer:    "乙数据",
+		MachineQty:  3,
+		UnitAmount:  50,
+		HardwareItems: []model.HardwareItemInput{
+			{Category: "GPU", ModelName: "409O", Quantity: 4},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder 2: %v", err)
+	}
+	batch2, err := archiveSvc.ArchiveActiveOrders("2026年12月第一批")
+	if err != nil {
+		t.Fatalf("ArchiveActiveOrders 2: %v", err)
+	}
+
+	// Dict sync: fix "409O" -> "4090" with syncOrders=true.
+	gpuDict, err := dictSvc.ListDictItems(model.HardwareDictType("GPU"))
+	if err != nil {
+		t.Fatalf("ListDictItems GPU: %v", err)
+	}
+	var typoID int64
+	for _, it := range gpuDict {
+		if it.Value == "409O" {
+			typoID = it.ID
+		}
+	}
+	if typoID == 0 {
+		t.Fatalf("expected to find typo 409O in GPU dict")
+	}
+	if err := dictSvc.UpdateDictItemWithSync(typoID, "4090", true); err != nil {
+		t.Fatalf("UpdateDictItemWithSync: %v", err)
+	}
+
+	// Search archived orders for "4090" -> should find BOTH orders now!
+	searchRes, err := archiveSvc.SearchArchivedOrders(model.OrderFilter{Keyword: "4090"})
+	if err != nil {
+		t.Fatalf("SearchArchivedOrders: %v", err)
+	}
+	if len(searchRes.Orders) != 2 || searchRes.Summary.TotalMachines != 5 || searchRes.Summary.TotalAmount != 230 {
+		t.Fatalf("unexpected search results after dict sync: %+v", searchRes)
+	}
+	if searchRes.Orders[0].ArchiveName == "" {
+		t.Fatalf("expected ArchiveName populated on search results")
+	}
+
+	// Multi-archive query.
+	selectedArchives, multiOrders, err := archiveSvc.GetMultiArchiveOrders([]int64{batch1.ID, batch2.ID})
+	if err != nil {
+		t.Fatalf("GetMultiArchiveOrders: %v", err)
+	}
+	if len(selectedArchives) != 2 || len(multiOrders) != 2 {
+		t.Fatalf("expected 2 archives and 2 orders, got %d / %d", len(selectedArchives), len(multiOrders))
+	}
+
+	// Add an active non-GPU order and verify StatsService across scopes.
+	_, err = ordersSvc.CreateOrder(model.SaveOrderReq{
+		OrderDate:   "2026-12-03",
+		Salesperson: "张泽松",
+		Customer:    "丙云",
+		MachineQty:  4,
+		UnitAmount:  30,
+		HardwareItems: []model.HardwareItemInput{
+			{Category: "CPU", ModelName: "9654", Quantity: 2},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder 3: %v", err)
+	}
+
+	allStats, err := statsSvc.GetAnalytics("all")
+	if err != nil {
+		t.Fatalf("GetAnalytics(all): %v", err)
+	}
+	if allStats.Summary.TotalMachines != 9 || allStats.GpuMachines != 5 || allStats.Summary.TotalAmount != 350 {
+		t.Fatalf("unexpected allStats: %+v", allStats)
+	}
+	if len(allStats.Trends) != 2 || allStats.Trends[0].GpuMachines != 2 || allStats.Trends[1].GpuMachines != 3 {
+		t.Fatalf("unexpected trends: %+v", allStats.Trends)
+	}
+
+	activeStats, err := statsSvc.GetAnalytics("active")
+	if err != nil {
+		t.Fatalf("GetAnalytics(active): %v", err)
+	}
+	if activeStats.Summary.TotalMachines != 4 || activeStats.GpuMachines != 0 {
+		t.Fatalf("unexpected activeStats: %+v", activeStats)
+	}
+}
