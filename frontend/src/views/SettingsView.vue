@@ -5,7 +5,9 @@ import {
   Database,
   Download,
   FolderOpen,
+  History,
   Pencil,
+  RotateCcw,
   Search,
   Trash2,
   Upload,
@@ -15,10 +17,13 @@ import {
   BackupDatabase,
   DeleteDictItem,
   GetDataDir,
+  ListAutoBackups,
   ListDictItems,
+  OpenBackupsDir,
   OpenDataDir,
   RestoreDatabase,
-  UpdateDictItem,
+  RestoreFromBackupPath,
+  UpdateDictItemWithSync,
 } from '../../wailsjs/go/main/App'
 import type { model } from '../../wailsjs/go/models'
 import { useDictStore } from '../composables/useDictStore'
@@ -40,11 +45,29 @@ const loadingDict = ref(false)
 
 const editingId = ref<number | null>(null)
 const editingValue = ref('')
+const syncHistoricalOrders = ref(true)
 const pendingDelete = ref<model.DictItemDTO | null>(null)
 
 const backingUp = ref(false)
 const restoring = ref(false)
 const showRestoreConfirm = ref(false)
+
+const autoBackups = ref<model.BackupFileDTO[]>([])
+const pendingAutoRestore = ref<model.BackupFileDTO | null>(null)
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+async function loadAutoBackups() {
+  try {
+    autoBackups.value = (await ListAutoBackups()) || []
+  } catch {
+    autoBackups.value = []
+  }
+}
 
 const dictTabs = computed(() => {
   const tabs: Array<{ key: string; label: string }> = [
@@ -107,11 +130,19 @@ async function saveEdit(item: model.DictItemDTO) {
     toast.error('词条内容不能为空')
     return
   }
+  const shouldSync = syncHistoricalOrders.value
   try {
-    await UpdateDictItem(item.id, nextVal)
+    await UpdateDictItemWithSync(item.id, nextVal, shouldSync)
     editingId.value = null
-    toast.success('词条已更新（如目标词条已存在则已自动合并频次）')
+    toast.success(
+      shouldSync
+        ? '词条已更新并同步修正历史装机单（如目标词条存在已自动合并）'
+        : '词条已更新（如目标词条已存在则已自动合并频次）'
+    )
     await Promise.all([loadDict(), dictStore.refreshDict()])
+    if (shouldSync) {
+      emit('restored')
+    }
   } catch (err: any) {
     toast.error(err?.message || String(err))
   }
@@ -134,6 +165,31 @@ async function handleOpenDataDir() {
     await OpenDataDir()
   } catch (err: any) {
     toast.error(err?.message || String(err))
+  }
+}
+
+async function handleOpenBackupsDir() {
+  try {
+    await OpenBackupsDir()
+  } catch (err: any) {
+    toast.error(err?.message || String(err))
+  }
+}
+
+async function confirmAutoRestore() {
+  if (!pendingAutoRestore.value) return
+  const target = pendingAutoRestore.value
+  pendingAutoRestore.value = null
+  restoring.value = true
+  try {
+    await RestoreFromBackupPath(target.path)
+    toast.success(`已从快照「${target.name}」恢复数据库`)
+    await Promise.all([loadDict(), loadAutoBackups(), dictStore.refreshDict()])
+    emit('restored')
+  } catch (err: any) {
+    toast.error(err?.message || String(err))
+  } finally {
+    restoring.value = false
   }
 }
 
@@ -174,11 +230,13 @@ onMounted(async () => {
   } catch {
     dataDir.value = ''
   }
-  await loadDict()
+  await Promise.all([loadDict(), loadAutoBackups()])
 })
 
 defineExpose({
-  refresh: loadDict,
+  refresh: async () => {
+    await Promise.all([loadDict(), loadAutoBackups()])
+  },
 })
 </script>
 
@@ -226,6 +284,48 @@ defineExpose({
             <Upload class="h-3.5 w-3.5" />
             {{ restoring ? '恢复中...' : '从备份恢复' }}
           </button>
+        </div>
+      </div>
+
+      <!-- Recent Automatic Snapshots -->
+      <div class="mt-3 border-t border-slate-100 pt-3">
+        <div class="mb-2 flex items-center justify-between">
+          <div class="flex items-center gap-1.5 text-xs font-medium text-slate-600">
+            <History class="h-3.5 w-3.5 text-slate-400" />
+            <span>归档前自动快照（默认保留最近 15 份）</span>
+          </div>
+          <button
+            type="button"
+            class="text-xs font-medium text-blue-600 hover:underline"
+            @click="handleOpenBackupsDir"
+          >
+            打开备份目录
+          </button>
+        </div>
+
+        <div v-if="autoBackups.length === 0" class="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-400">
+          暂无自动备份快照（每次执行「归档」前会自动生成一份一致性数据库备份）
+        </div>
+
+        <div v-else class="max-h-36 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/50">
+          <div
+            v-for="bk in autoBackups"
+            :key="bk.path"
+            class="flex items-center justify-between gap-3 px-3 py-1.5 text-xs"
+          >
+            <div class="min-w-0 flex-1 truncate font-mono text-slate-700">{{ bk.name }}</div>
+            <div class="shrink-0 text-slate-400 tabular-nums">{{ formatFileSize(bk.sizeBytes) }}</div>
+            <div class="shrink-0 text-slate-400 tabular-nums">{{ bk.modTime }}</div>
+            <button
+              type="button"
+              :disabled="restoring"
+              class="inline-flex shrink-0 items-center gap-1 rounded border border-amber-200 bg-white px-2 py-0.5 text-[11px] font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-50"
+              @click="pendingAutoRestore = bk"
+            >
+              <RotateCcw class="h-3 w-3" />
+              恢复此快照
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -293,14 +393,22 @@ defineExpose({
                 </span>
               </td>
               <td class="px-4 py-2">
-                <div v-if="editingId === item.id" class="flex items-center gap-1.5">
+                <div v-if="editingId === item.id" class="flex flex-wrap items-center gap-2">
                   <input
                     v-model="editingValue"
                     type="text"
-                    class="w-full max-w-md rounded border border-blue-400 px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    class="w-full max-w-sm rounded border border-blue-400 px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                     @keydown.enter.prevent="saveEdit(item)"
                     @keydown.escape.prevent="editingId = null"
                   />
+                  <label class="inline-flex cursor-pointer items-center gap-1 text-[11px] text-slate-600">
+                    <input
+                      v-model="syncHistoricalOrders"
+                      type="checkbox"
+                      class="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span>同步历史单</span>
+                  </label>
                   <button
                     type="button"
                     class="rounded bg-blue-600 p-1 text-white hover:bg-blue-700"
@@ -375,6 +483,37 @@ defineExpose({
               @click="confirmDeleteDict"
             >
               确认删除
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- Auto Snapshot Restore Confirmation -->
+    <Teleport to="body">
+      <div
+        v-if="pendingAutoRestore"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+      >
+        <div class="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
+          <h3 class="text-base font-semibold text-slate-900">确认恢复自动备份快照？</h3>
+          <p class="mt-2 text-sm leading-relaxed text-slate-600">
+            将使用快照 <span class="font-mono font-medium">{{ pendingAutoRestore.name }}</span>（{{ pendingAutoRestore.modTime }}）覆盖当前数据库，当前所有装机单、历史归档和词库将回到该快照时刻。
+          </p>
+          <div class="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              class="rounded-md border border-slate-300 px-3.5 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+              @click="pendingAutoRestore = null"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              class="rounded-md bg-amber-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-amber-700"
+              @click="confirmAutoRestore"
+            >
+              确认恢复此快照
             </button>
           </div>
         </div>

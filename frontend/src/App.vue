@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   Archive,
+  BarChart3,
   ClipboardList,
   Layers,
   Server,
@@ -15,9 +16,10 @@ import { useToast } from './composables/useToast'
 import ArchivesView from './views/ArchivesView.vue'
 import CurrentOrdersView from './views/CurrentOrdersView.vue'
 import SettingsView from './views/SettingsView.vue'
+import StatsView from './views/StatsView.vue'
 import TemplatesView from './views/TemplatesView.vue'
 
-type TabKey = 'current' | 'archives' | 'templates' | 'settings'
+type TabKey = 'current' | 'stats' | 'archives' | 'templates' | 'settings'
 
 const activeTab = ref<TabKey>('current')
 const activeOrderCount = ref(0)
@@ -25,6 +27,7 @@ const templates = ref<model.TemplateDTO[]>([])
 const refreshSignal = ref(0)
 
 const currentViewRef = ref<InstanceType<typeof CurrentOrdersView> | null>(null)
+const statsViewRef = ref<InstanceType<typeof StatsView> | null>(null)
 const archivesViewRef = ref<InstanceType<typeof ArchivesView> | null>(null)
 const settingsViewRef = ref<InstanceType<typeof SettingsView> | null>(null)
 
@@ -33,6 +36,7 @@ const toast = useToast()
 
 const navItems: Array<{ key: TabKey; label: string; icon: any }> = [
   { key: 'current', label: '当前统计', icon: ClipboardList },
+  { key: 'stats', label: '统计看板', icon: BarChart3 },
   { key: 'archives', label: '历史归档', icon: Archive },
   { key: 'templates', label: '配置模板', icon: Layers },
   { key: 'settings', label: '词库与备份', icon: Settings },
@@ -48,10 +52,13 @@ async function fetchTemplates() {
 
 function handleArchived() {
   archivesViewRef.value?.refresh()
+  settingsViewRef.value?.refresh()
+  statsViewRef.value?.refresh()
 }
 
 function handleUnarchived() {
   currentViewRef.value?.refresh()
+  statsViewRef.value?.refresh()
   activeTab.value = 'current'
 }
 
@@ -59,10 +66,19 @@ async function handleRestored() {
   await Promise.all([
     fetchTemplates(),
     currentViewRef.value?.refresh(),
+    statsViewRef.value?.refresh(),
     archivesViewRef.value?.refresh(),
     settingsViewRef.value?.refresh(),
   ])
 }
+
+watch(activeTab, (tab) => {
+  if (tab === 'stats') {
+    statsViewRef.value?.refresh()
+  } else if (tab === 'settings') {
+    settingsViewRef.value?.refresh()
+  }
+})
 
 function handleGlobalKeydown(e: KeyboardEvent) {
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
@@ -149,6 +165,10 @@ onUnmounted(() => {
         @active-count-change="activeOrderCount = $event"
         @archived="handleArchived"
         @template-saved="fetchTemplates"
+      />
+      <StatsView
+        v-show="activeTab === 'stats'"
+        ref="statsViewRef"
       />
       <ArchivesView
         v-show="activeTab === 'archives'"
