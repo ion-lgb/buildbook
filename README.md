@@ -47,6 +47,12 @@
   - **配置模板**：高频标准机型一键存为模板，新建装机单直接导入。  
   - **词库纠错**：修改错别字词条时，若目标正确词条已存在自动合并使用频次，并支持勾选 **同步修正历史装机单**。
 
+- **WebDAV 多设备云同步（安全防冲突 + 拉取前自动备份）**  
+  支持坚果云、Nextcloud、Alist、群晖 NAS 等标准 WebDAV 网盘同步 `buildbook.db`：  
+  - 凭据独立保存在本地 `webdav.json`，拉取云端数据不会覆盖本机账号配置；  
+  - 上传前自动对比云端 SHA-256，检测到其他设备新数据时弹出冲突提示（可取消、改用拉取或强制覆盖）；  
+  - 下载拉取前自动验证 SHA-256 校验和与 SQLite 完整性，并先在 `backups/` 生成本地安全快照；支持侧边栏一键上传/拉取与增删改自动静默上传。
+
 - **专业双工作表 Excel 报表（`excelize/v2`）**  
   - **Sheet 1 `装机统计`**：合并大表头、冻结首两行、16 列自动换行与行高列宽适配、行内写入真实公式 `=N*O`、末行写入 `=SUM(...)` 合计公式。  
   - **Sheet 2 `业务与客户汇总`**：自动生成「按业务员汇总」与「按客户汇总」对账表并附带 `=SUM(...)` 汇总行。
@@ -76,10 +82,10 @@
 
 ### 下载预编译安装包
 
-前往 [GitHub Releases](https://github.com/ion-lgb/buildbook/releases) 下载对应平台产物：
-- **macOS**：`BuildBook-macOS-universal.zip`（解压后将 `BuildBook.app` 拖入「应用程序」）
-- **Windows**：`BuildBook-windows-amd64.zip`（解压后运行 `BuildBook.exe`）
-- **Linux**：`BuildBook-linux-amd64.tar.gz`（解压后运行 `./BuildBook`，需系统已安装 `gtk3` 与 `webkit2gtk-4.1`）
+前往 [GitHub Releases](https://github.com/ion-lgb/buildbook/releases) 下载对应平台产物（每次推送 `v*` 标签自动编译发布并附带 `SHA256SUMS.txt` 与中文更新日志）：
+- **macOS (Apple Silicon & Intel 通用)**：`BuildBook-v*-macOS-universal.dmg`（推荐，拖入「应用程序」）或 `BuildBook-v*-macOS-universal.zip`
+- **Windows (64位)**：`BuildBook-v*-windows-amd64-setup.exe`（NSIS 安装向导，默认简体中文）或 `BuildBook-v*-windows-amd64-portable.zip`（绿色免安装）
+- **Linux (64位)**：`BuildBook-v*-linux-amd64.deb`（Debian/Ubuntu 一键安装）或 `BuildBook-v*-linux-amd64.tar.gz`（需系统已安装 `gtk3` 与 `webkit2gtk-4.1`）
 
 ### 从源码开发与构建
 
@@ -116,31 +122,31 @@ npm run build
 
 ### 发布新版本
 
-项目配置了 [.github/workflows/release.yml](.github/workflows/release.yml)，推送 `v*` 语义化版本标签后将自动运行测试并构建 macOS / Windows / Linux 三端产物并创建 GitHub Release：
+项目配置了 [.github/workflows/release.yml](.github/workflows/release.yml) 与 [.github/scripts/generate_release_notes.py](.github/scripts/generate_release_notes.py)，推送 `v*` 语义化版本标签后将自动运行全部测试、编译三端安装包（`.dmg` / `.zip` / `-setup.exe` / `-portable.zip` / `.deb` / `.tar.gz`）、生成 `SHA256SUMS.txt` 并根据 `CHANGELOG.md` 与 Conventional Commits 自动撰写中英双语 Release 更新日志：
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 ## 目录结构
 
 ```text
 buildbook/
-├── .github/                  # CI/Release 工作流与 Issue/PR 模板
-├── build/                    # Wails 跨平台应用图标、Info.plist 与 Windows 清单
+├── .github/                  # CI/Release 工作流、更新日志生成脚本与 Issue/PR 模板
+├── build/                    # Wails 跨平台应用图标、Info.plist 与 Windows NSIS 安装脚本
 ├── docs/
 │   └── DEVELOPMENT_PLAN.md   # 详细开发计划、数据库 DDL 与接口契约文档
 ├── frontend/                 # Vue 3 + TypeScript + Tailwind CSS 前端工程
 │   └── src/
-│       ├── components/       # SmartCombobox, HardwareGroupInput, OrderDrawer, ArchiveDialog, FinanceReportModal
-│       ├── composables/      # 词库缓存、主题切换与全局 Toast 通知
+│       ├── components/       # SmartCombobox, HardwareGroupInput, OrderDrawer, ArchiveDialog, FinanceReportModal, WebDAVSyncCard
+│       ├── composables/      # 词库缓存、WebDAV 同步状态、主题切换与全局 Toast 通知
 │       ├── utils/            # 拼音索引匹配、财务汇报模板与格式化工具
-│       └── views/            # 当前统计、统计看板、历史归档、配置模板、词库与备份五大视图
+│       └── views/            # 当前统计、统计看板、历史归档、配置模板、词库与云同步设置五大视图
 ├── internal/
 │   ├── db/                   # SQLite 初始化、迁移、VACUUM 备份与校验恢复
 │   ├── model/                # 10 类硬件常量、DTO 与格式化辅助函数
-│   └── service/              # Order / Archive / Dict / Template / Export 服务与单元测试
+│   └── service/              # Order / Archive / Dict / Template / Stats / Export / WebDAV 服务与单元测试
 ├── app.go                    # Wails 后端方法绑定入口
 ├── main.go                   # 应用窗口配置与启动入口
 └── wails.json                # Wails 项目元信息与构建配置

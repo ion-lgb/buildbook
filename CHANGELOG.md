@@ -24,3 +24,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In-app analytics dashboard (`StatsView`) with scope switching (`当前未归档` / `历史已归档` / `全部累计`), GPU machine breakdown, and historical cycle trend bars.
 - Optional historical order synchronization when correcting dictionary entries (`UpdateDictItemWithSync`), automatic pre-archive `.db` snapshots with retention pruning (`backups/`), and one-click snapshot restore.
 - Dark mode support with system theme detection and persistent switcher (`浅色 / 深色 / 自动`), plus custom BuildBook desktop app icons.
+- WebDAV cloud synchronization (`WebDAVService`, `WebDAVSyncCard`, `useWebDAV`) supporting Nutstore/Nextcloud/Alist/NAS with SHA-256 conflict detection, pre-pull safety snapshots, credential isolation (`webdav.json`), sidebar quick sync, and optional debounced auto-upload.
+- Production three-platform installer release workflow generating macOS `.dmg` + `.zip`, Windows NSIS `-setup.exe` + `-portable.zip`, Linux `.deb` + `.tar.gz`, `SHA256SUMS.txt`, and automated release notes from `CHANGELOG.md` and Conventional Commits on `v*` tag push.
