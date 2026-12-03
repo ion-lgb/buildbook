@@ -77,12 +77,15 @@ jobs:
           - name: macOS Universal
             os: macos-latest
             platform: darwin/universal
+            artifact_id: macos-universal
           - name: Windows amd64
             os: windows-latest
             platform: windows/amd64
+            artifact_id: windows-amd64
           - name: Linux amd64
             os: ubuntu-24.04
             platform: linux/amd64
+            artifact_id: linux-amd64
 
     runs-on: ${{ matrix.os }}
 
@@ -137,7 +140,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
 
       - name: Install NSIS on Windows
         if: runner.os == 'Windows'
@@ -231,11 +234,12 @@ jobs:
            sync via WebDAV, archive settlement cycles, and export Excel reports.
           CONTROL
 
+          chmod 0755 "${PKG_DIR}/DEBIAN"
           dpkg-deb --build "${PKG_DIR}" "release-assets/BuildBook-${TAG}-linux-amd64.deb"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: release-${{ matrix.platform }}
+          name: release-${{ matrix.artifact_id }}
           path: release-assets/*
 
   release:
