@@ -26,6 +26,7 @@ type App struct {
 	templateService *service.TemplateService
 	exportService   *service.ExportService
 	statsService    *service.StatsService
+	webdavService   *service.WebDAVService
 	initErr         error
 }
 
@@ -54,6 +55,7 @@ func (a *App) startup(ctx context.Context) {
 	a.templateService = service.NewTemplateService(store)
 	a.exportService = service.NewExportService()
 	a.statsService = service.NewStatsService(store)
+	a.webdavService = service.NewWebDAVService(store)
 }
 
 func (a *App) shutdown(ctx context.Context) {
@@ -474,6 +476,56 @@ func (a *App) RestoreFromBackupPath(path string) error {
 		return fmt.Errorf("只能从自动备份目录恢复快照文件")
 	}
 	return a.store.RestoreFrom(cleanTarget)
+}
+
+// --- WebDAVService bindings ---
+
+// GetWebDAVConfig returns the saved WebDAV synchronization configuration.
+func (a *App) GetWebDAVConfig() (model.WebDAVConfigDTO, error) {
+	if err := a.ensureReady(); err != nil {
+		return model.WebDAVConfigDTO{}, err
+	}
+	return a.webdavService.GetConfig()
+}
+
+// SaveWebDAVConfig validates and persists the WebDAV configuration.
+func (a *App) SaveWebDAVConfig(cfg model.WebDAVConfigDTO) (model.WebDAVConfigDTO, error) {
+	if err := a.ensureReady(); err != nil {
+		return model.WebDAVConfigDTO{}, err
+	}
+	return a.webdavService.SaveConfig(cfg)
+}
+
+// TestWebDAVConnection tests connectivity and checks whether a remote snapshot exists.
+func (a *App) TestWebDAVConnection(cfg model.WebDAVConfigDTO) (model.WebDAVStatusDTO, error) {
+	if err := a.ensureReady(); err != nil {
+		return model.WebDAVStatusDTO{}, err
+	}
+	return a.webdavService.TestConnection(cfg)
+}
+
+// GetWebDAVRemoteStatus inspects the remote WebDAV directory using saved credentials.
+func (a *App) GetWebDAVRemoteStatus() (model.WebDAVStatusDTO, error) {
+	if err := a.ensureReady(); err != nil {
+		return model.WebDAVStatusDTO{}, err
+	}
+	return a.webdavService.GetRemoteStatus()
+}
+
+// WebDAVUpload uploads a consistent local database snapshot to WebDAV.
+func (a *App) WebDAVUpload(force bool) (model.WebDAVSyncResultDTO, error) {
+	if err := a.ensureReady(); err != nil {
+		return model.WebDAVSyncResultDTO{}, err
+	}
+	return a.webdavService.Upload(force)
+}
+
+// WebDAVDownload downloads and restores the database snapshot from WebDAV after auto-backing up locally.
+func (a *App) WebDAVDownload() (model.WebDAVSyncResultDTO, error) {
+	if err := a.ensureReady(); err != nil {
+		return model.WebDAVSyncResultDTO{}, err
+	}
+	return a.webdavService.Download()
 }
 
 func openDirInOS(dir string) error {

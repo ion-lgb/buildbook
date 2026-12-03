@@ -261,3 +261,49 @@ type AnalyticsResponse struct {
 	ByCustomer    []GroupStatDTO    `json:"byCustomer"`
 	Trends        []ArchiveTrendDTO `json:"trends"`
 }
+
+// WebDAVConfigDTO stores WebDAV sync configuration and recent sync state outside buildbook.db.
+type WebDAVConfigDTO struct {
+	Enabled         bool   `json:"enabled"`
+	Endpoint        string `json:"endpoint"`
+	Username        string `json:"username"`
+	Password        string `json:"password"`
+	RemoteDir       string `json:"remoteDir"`
+	AutoSync        bool   `json:"autoSync"`
+	LastSyncAt      string `json:"lastSyncAt"`
+	LastSyncAction  string `json:"lastSyncAction"`
+	LastSyncMessage string `json:"lastSyncMessage"`
+	LastRemoteHash  string `json:"lastRemoteHash"`
+}
+
+// WebDAVRemoteMeta describes the remote database snapshot stored alongside buildbook.db on WebDAV.
+type WebDAVRemoteMeta struct {
+	Version      int    `json:"version"`
+	UpdatedAt    string `json:"updatedAt"`
+	SHA256       string `json:"sha256"`
+	SizeBytes    int64  `json:"sizeBytes"`
+	Hostname     string `json:"hostname"`
+	OS           string `json:"os"`
+	OrderCount   int    `json:"orderCount"`
+	ArchiveCount int    `json:"archiveCount"`
+}
+
+// WebDAVStatusDTO summarizes connectivity and local vs. remote snapshot counts.
+type WebDAVStatusDTO struct {
+	Connected         bool              `json:"connected"`
+	Message           string            `json:"message"`
+	RemoteExists      bool              `json:"remoteExists"`
+	RemoteMeta        *WebDAVRemoteMeta `json:"remoteMeta,omitempty"`
+	LocalOrderCount   int               `json:"localOrderCount"`
+	LocalArchiveCount int               `json:"localArchiveCount"`
+}
+
+// WebDAVSyncResultDTO reports the outcome of a WebDAV upload or download operation.
+type WebDAVSyncResultDTO struct {
+	Success    bool              `json:"success"`
+	Action     string            `json:"action"`
+	Conflict   bool              `json:"conflict"`
+	Message    string            `json:"message"`
+	SyncedAt   string            `json:"syncedAt"`
+	RemoteMeta *WebDAVRemoteMeta `json:"remoteMeta,omitempty"`
+}
