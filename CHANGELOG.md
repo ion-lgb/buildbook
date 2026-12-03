@@ -17,3 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reusable server configuration templates (`TemplatesView`), dictionary typo correction with automatic count merging, and consistent SQLite `VACUUM INTO` backup & validated restore (`SettingsView`).
 - Unit test suite covering SQLite lifecycle/backup/restore, order/archive/dict/template services, and Excel workbook read-back verification.
 - GitHub Actions CI & multi-platform release workflows for macOS (Universal), Windows (amd64), and Linux (amd64).
+- Finance settlement report modal (`FinanceReportModal`) matching group chat accounting templates (per-salesperson machine & GPU counts + total amount) and one-click single-order text copy.
+- Save-and-continue rapid entry mode (`保留日期/业务/客户`), global `⌘/Ctrl + N` new-order shortcut, and customizable quick unit-amount presets.
+- Workbench table enhancements: click-to-sort columns (`日期`, `台数`, `单台金额`, `金额`), hide empty hardware columns, double-click row editing, and collapsible salesperson/customer quick summary strip.
+- Cross-archive global search, archive batch renaming, multi-batch merge Excel export, and merged finance reports (`ArchivesView`).
+- In-app analytics dashboard (`StatsView`) with scope switching (`当前未归档` / `历史已归档` / `全部累计`), GPU machine breakdown, and historical cycle trend bars.
+- Optional historical order synchronization when correcting dictionary entries (`UpdateDictItemWithSync`), automatic pre-archive `.db` snapshots with retention pruning (`backups/`), and one-click snapshot restore.
+- Dark mode support with system theme detection and persistent switcher (`浅色 / 深色 / 自动`), plus custom BuildBook desktop app icons.
