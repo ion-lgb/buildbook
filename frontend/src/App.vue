@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
+  AlertTriangle,
   Archive,
   BarChart3,
   ClipboardList,
+  CloudDownload,
+  CloudUpload,
   Layers,
   Monitor,
   Moon,
@@ -17,6 +20,7 @@ import type { model } from '../wailsjs/go/models'
 import { useDictStore } from './composables/useDictStore'
 import { useTheme } from './composables/useTheme'
 import { useToast } from './composables/useToast'
+import { useWebDAV } from './composables/useWebDAV'
 import ArchivesView from './views/ArchivesView.vue'
 import CurrentOrdersView from './views/CurrentOrdersView.vue'
 import SettingsView from './views/SettingsView.vue'
@@ -38,6 +42,7 @@ const settingsViewRef = ref<InstanceType<typeof SettingsView> | null>(null)
 const dictStore = useDictStore()
 const toast = useToast()
 const { themeMode, setTheme } = useTheme()
+const webdav = useWebDAV()
 
 const navItems: Array<{ key: TabKey; label: string; icon: any }> = [
   { key: 'current', label: '当前统计', icon: ClipboardList },
@@ -59,22 +64,39 @@ function handleArchived() {
   archivesViewRef.value?.refresh()
   settingsViewRef.value?.refresh()
   statsViewRef.value?.refresh()
+  webdav.scheduleAutoUpload()
 }
 
 function handleUnarchived() {
   currentViewRef.value?.refresh()
   statsViewRef.value?.refresh()
   activeTab.value = 'current'
+  webdav.scheduleAutoUpload()
+}
+
+function handleDataMutated() {
+  webdav.scheduleAutoUpload()
+}
+
+function handleTemplateChanged() {
+  fetchTemplates()
+  webdav.scheduleAutoUpload()
 }
 
 async function handleRestored() {
   await Promise.all([
+    dictStore.refreshDict(),
     fetchTemplates(),
     currentViewRef.value?.refresh(),
     statsViewRef.value?.refresh(),
     archivesViewRef.value?.refresh(),
     settingsViewRef.value?.refresh(),
   ])
+}
+
+async function handleLocalRestore() {
+  await handleRestored()
+  webdav.scheduleAutoUpload()
 }
 
 watch(activeTab, (tab) => {
@@ -97,7 +119,8 @@ function handleGlobalKeydown(e: KeyboardEvent) {
 
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalKeydown)
-  await Promise.all([dictStore.refreshDict(), fetchTemplates()])
+  webdav.registerPullCallback(handleRestored)
+  await Promise.all([dictStore.refreshDict(), fetchTemplates(), webdav.loadConfig()])
 })
 
 onUnmounted(() => {
@@ -155,6 +178,46 @@ onUnmounted(() => {
       </nav>
 
       <div class="space-y-2.5 border-t border-slate-200 px-3 py-3 dark:border-slate-800">
+        <!-- Quick WebDAV Sync Bar when enabled -->
+        <div
+          v-if="webdav.state.config.enabled"
+          class="rounded-lg border border-blue-100 bg-blue-50/70 p-2 dark:border-blue-900/60 dark:bg-blue-950/40"
+        >
+          <div class="mb-1.5 flex items-center justify-between text-[11px] font-medium text-blue-800 dark:text-blue-300">
+            <span>WebDAV 云同步</span>
+            <span v-if="webdav.state.config.autoSync" class="rounded bg-blue-100 px-1 py-0.5 text-[10px] dark:bg-blue-900/70">
+              自动
+            </span>
+          </div>
+          <div class="grid grid-cols-2 gap-1">
+            <button
+              type="button"
+              :disabled="webdav.state.syncing"
+              class="inline-flex items-center justify-center gap-1 rounded bg-blue-600 py-1 text-[11px] font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+              @click="webdav.uploadNow(false, false)"
+            >
+              <CloudUpload class="h-3 w-3" />
+              上传
+            </button>
+            <button
+              type="button"
+              :disabled="webdav.state.syncing"
+              class="inline-flex items-center justify-center gap-1 rounded border border-emerald-300 bg-white py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 dark:border-emerald-800 dark:bg-slate-800 dark:text-emerald-300 dark:hover:bg-emerald-950/60"
+              @click="webdav.requestDownload()"
+            >
+              <CloudDownload class="h-3 w-3" />
+              拉取
+            </button>
+          </div>
+          <div
+            v-if="webdav.state.config.lastSyncAt"
+            class="mt-1 truncate text-[10px] text-slate-500 dark:text-slate-400"
+            :title="webdav.state.config.lastSyncMessage"
+          >
+            {{ webdav.state.config.lastSyncAt.slice(5, 16) }} · {{ webdav.state.config.lastSyncAction === 'upload' ? '已上传' : '已拉取' }}
+          </div>
+        </div>
+
         <div class="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
           <button
             type="button"
@@ -213,7 +276,8 @@ onUnmounted(() => {
         :refresh-signal="refreshSignal"
         @active-count-change="activeOrderCount = $event"
         @archived="handleArchived"
-        @template-saved="fetchTemplates"
+        @template-saved="handleTemplateChanged"
+        @data-changed="handleDataMutated"
       />
       <StatsView
         v-show="activeTab === 'stats'"
@@ -223,18 +287,109 @@ onUnmounted(() => {
         v-show="activeTab === 'archives'"
         ref="archivesViewRef"
         @unarchived="handleUnarchived"
+        @data-changed="handleDataMutated"
       />
       <TemplatesView
         v-show="activeTab === 'templates'"
         :templates="templates"
-        @changed="fetchTemplates"
+        @changed="handleTemplateChanged"
       />
       <SettingsView
         v-show="activeTab === 'settings'"
         ref="settingsViewRef"
-        @restored="handleRestored"
+        @restored="handleLocalRestore"
+        @data-changed="handleDataMutated"
       />
     </main>
+
+    <!-- WebDAV Conflict Modal -->
+    <Teleport to="body">
+      <div
+        v-if="webdav.state.conflictMessage"
+        class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+      >
+        <div class="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+          <div class="flex items-start gap-3">
+            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
+              <AlertTriangle class="h-5 w-5" />
+            </div>
+            <div>
+              <h3 class="text-base font-semibold text-slate-900 dark:text-slate-100">检测到云端数据版本冲突</h3>
+              <p class="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                {{ webdav.state.conflictMessage }}
+              </p>
+            </div>
+          </div>
+
+          <div
+            v-if="webdav.state.conflictMeta"
+            class="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300"
+          >
+            <div>云端来源：<span class="font-semibold">{{ webdav.state.conflictMeta.hostname || '其他设备' }}</span> ({{ webdav.state.conflictMeta.os }})</div>
+            <div>云端时间：{{ webdav.state.conflictMeta.updatedAt }}</div>
+            <div>云端内容：{{ webdav.state.conflictMeta.orderCount }} 单 / {{ webdav.state.conflictMeta.archiveCount }} 归档</div>
+          </div>
+
+          <div class="mt-4 flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              class="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              @click="webdav.dismissConflict()"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              :disabled="webdav.state.syncing"
+              class="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+              @click="webdav.confirmDownload()"
+            >
+              改用从云端拉取
+            </button>
+            <button
+              type="button"
+              :disabled="webdav.state.syncing"
+              class="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+              @click="webdav.uploadNow(true, false)"
+            >
+              强制覆盖云端
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- WebDAV Pull Confirmation Modal -->
+    <Teleport to="body">
+      <div
+        v-if="webdav.state.pullConfirmVisible"
+        class="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+      >
+        <div class="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+          <h3 class="text-base font-semibold text-slate-900 dark:text-slate-100">确认从 WebDAV 云端拉取数据？</h3>
+          <p class="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+            拉取将用云端最新的 <code class="font-mono">buildbook.db</code> 替换本机数据。系统会在替换前自动为当前本机数据创建一份快照保存在 <code class="font-mono">backups/</code> 目录，您的 WebDAV 账号配置不会被覆盖。
+          </p>
+          <div class="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              class="rounded-md border border-slate-300 px-3.5 py-1.5 text-sm text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              @click="webdav.state.pullConfirmVisible = false"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              :disabled="webdav.state.syncing"
+              class="rounded-md bg-emerald-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+              @click="webdav.confirmDownload()"
+            >
+              {{ webdav.state.syncing ? '拉取中...' : '确认拉取并恢复' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
 
     <!-- Global Toast Stack -->
     <div class="pointer-events-none fixed right-4 top-4 z-[100] flex w-80 flex-col gap-2">

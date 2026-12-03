@@ -48,6 +48,7 @@ const emit = defineEmits<{
   activeCountChange: [count: number]
   archived: []
   templateSaved: []
+  dataChanged: []
 }>()
 
 const toast = useToast()
@@ -266,10 +267,12 @@ async function openDuplicate(order: model.OrderDTO) {
 async function handleOrderSaved() {
   drawerVisible.value = false
   await fetchOrders()
+  emit('dataChanged')
 }
 
 async function handleOrderSavedAndContinue() {
   await fetchOrders()
+  emit('dataChanged')
 }
 
 async function confirmDeleteOrder() {
@@ -280,6 +283,7 @@ async function confirmDeleteOrder() {
     toast.success('装机单已删除')
     pendingDeleteOrder.value = null
     await fetchOrders()
+    emit('dataChanged')
   } catch (err: any) {
     toast.error(err?.message || String(err))
   } finally {

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import {
+  BookOpen,
   Check,
+  Cloud,
   Database,
   Download,
   FolderOpen,
@@ -26,13 +28,18 @@ import {
   UpdateDictItemWithSync,
 } from '../../wailsjs/go/main/App'
 import type { model } from '../../wailsjs/go/models'
+import WebDAVSyncCard from '../components/WebDAVSyncCard.vue'
 import { useDictStore } from '../composables/useDictStore'
 import { useToast } from '../composables/useToast'
 import { HARDWARE_CATEGORIES, hardwareDictType } from '../utils/format'
 
 const emit = defineEmits<{
   restored: []
+  dataChanged: []
 }>()
+
+type SettingsSubTab = 'dict' | 'webdav' | 'backup'
+const subTab = ref<SettingsSubTab>('dict')
 
 const dictStore = useDictStore()
 const toast = useToast()
@@ -142,6 +149,8 @@ async function saveEdit(item: model.DictItemDTO) {
     await Promise.all([loadDict(), dictStore.refreshDict()])
     if (shouldSync) {
       emit('restored')
+    } else {
+      emit('dataChanged')
     }
   } catch (err: any) {
     toast.error(err?.message || String(err))
@@ -155,6 +164,7 @@ async function confirmDeleteDict() {
     toast.success(`已删除词条「${pendingDelete.value.value}」`)
     pendingDelete.value = null
     await Promise.all([loadDict(), dictStore.refreshDict()])
+    emit('dataChanged')
   } catch (err: any) {
     toast.error(err?.message || String(err))
   }
@@ -242,8 +252,59 @@ defineExpose({
 
 <template>
   <div class="flex h-full flex-col gap-4 overflow-hidden p-4">
+    <!-- Settings Sub-Tabs -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition"
+          :class="
+            subTab === 'dict'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
+          "
+          @click="subTab = 'dict'"
+        >
+          <BookOpen class="h-3.5 w-3.5" />
+          词库纠错
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition"
+          :class="
+            subTab === 'webdav'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
+          "
+          @click="subTab = 'webdav'"
+        >
+          <Cloud class="h-3.5 w-3.5" />
+          WebDAV 云同步
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition"
+          :class="
+            subTab === 'backup'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
+          "
+          @click="subTab = 'backup'"
+        >
+          <Database class="h-3.5 w-3.5" />
+          本地备份与恢复
+        </button>
+      </div>
+    </div>
+
+    <!-- WebDAV Cloud Sync Panel -->
+    <WebDAVSyncCard v-show="subTab === 'webdav'" class="flex-1" />
+
     <!-- Database Backup & Restore Card -->
-    <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <div
+      v-show="subTab === 'backup'"
+      class="flex-1 overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+    >
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-start gap-3">
           <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
@@ -331,7 +392,10 @@ defineExpose({
     </div>
 
     <!-- Dictionary Management Card -->
-    <div class="flex flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <div
+      v-show="subTab === 'dict'"
+      class="flex flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900"
+    >
       <div class="border-b border-slate-200 px-4 py-3 dark:border-slate-800">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>

@@ -35,6 +35,7 @@ import {
 
 const emit = defineEmits<{
   unarchived: []
+  dataChanged: []
 }>()
 
 const toast = useToast()
@@ -93,6 +94,7 @@ async function saveRename(archive: model.ArchiveDTO) {
     }
     toast.success('归档名称已更新')
     await fetchArchives()
+    emit('dataChanged')
   } catch (err: any) {
     toast.error(err?.message || String(err))
   }
