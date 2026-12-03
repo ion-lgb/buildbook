@@ -2,8 +2,10 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import {
   Archive,
+  ClipboardCopy,
   Copy,
   Download,
+  FileText,
   Pencil,
   Plus,
   RotateCcw,
@@ -20,9 +22,16 @@ import {
 } from '../../wailsjs/go/main/App'
 import { model } from '../../wailsjs/go/models'
 import ArchiveDialog from '../components/ArchiveDialog.vue'
+import FinanceReportModal from '../components/FinanceReportModal.vue'
 import OrderDrawer, { type DrawerMode } from '../components/OrderDrawer.vue'
 import { useToast } from '../composables/useToast'
 import { HARDWARE_CATEGORIES, formatMoney } from '../utils/format'
+import {
+  aggregateFinanceSummary,
+  copyTextToClipboard,
+  formatFinanceReport,
+  formatSingleOrderText,
+} from '../utils/report'
 
 const props = defineProps<{
   templates: model.TemplateDTO[]
@@ -63,6 +72,36 @@ const suggestedArchiveName = ref('')
 
 const pendingDeleteOrder = ref<model.OrderDTO | null>(null)
 const deleting = ref(false)
+
+const reportModalVisible = ref(false)
+const reportText = ref('')
+const reportTotals = reactive({
+  totalMachines: 0,
+  gpuMachines: 0,
+  totalAmount: 0,
+})
+
+function openFinanceReport() {
+  if (orders.value.length === 0) {
+    toast.info('当前列表没有可汇报的装机单')
+    return
+  }
+  const agg = aggregateFinanceSummary(orders.value)
+  reportText.value = formatFinanceReport(orders.value)
+  reportTotals.totalMachines = agg.totalMachines
+  reportTotals.gpuMachines = agg.gpuMachines
+  reportTotals.totalAmount = agg.totalAmount
+  reportModalVisible.value = true
+}
+
+async function copyOrderText(order: model.OrderDTO) {
+  try {
+    await copyTextToClipboard(formatSingleOrderText(order))
+    toast.success('已复制单行配置文本到剪贴板')
+  } catch (err: any) {
+    toast.error(err?.message || String(err))
+  }
+}
 
 let filterTimer: number | undefined
 
@@ -265,6 +304,15 @@ defineExpose({
       <div class="flex flex-wrap items-center gap-2">
         <button
           type="button"
+          :disabled="orders.length === 0"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-sm font-medium text-emerald-800 shadow-sm transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+          @click="openFinanceReport"
+        >
+          <FileText class="h-4 w-4 text-emerald-600" />
+          财务汇报
+        </button>
+        <button
+          type="button"
           :disabled="exporting || orders.length === 0"
           class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
           @click="handleExportOnly"
@@ -364,7 +412,7 @@ defineExpose({
             <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold w-[64px]">台数</th>
             <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold w-[82px]">单台金额</th>
             <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold w-[90px]">金额</th>
-            <th class="sticky right-0 z-30 whitespace-nowrap bg-slate-100 px-2.5 py-2.5 text-center font-semibold shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] w-[116px]">
+            <th class="sticky right-0 z-30 whitespace-nowrap bg-slate-100 px-2.5 py-2.5 text-center font-semibold shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] w-[144px]">
               操作
             </th>
           </tr>
@@ -417,6 +465,14 @@ defineExpose({
             </td>
             <td class="sticky right-0 z-10 whitespace-nowrap bg-white px-2 py-1.5 text-center shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] group-hover:bg-blue-50/80">
               <div class="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  title="复制配置文本"
+                  class="rounded p-1 text-slate-500 hover:bg-emerald-100 hover:text-emerald-700"
+                  @click="copyOrderText(order)"
+                >
+                  <ClipboardCopy class="h-3.5 w-3.5" />
+                </button>
                 <button
                   type="button"
                   title="复制为新单"
@@ -486,6 +542,16 @@ defineExpose({
       :submitting="archiving"
       @close="archiveDialogVisible = false"
       @confirm="handleArchiveConfirm"
+    />
+
+    <!-- Finance Report Modal -->
+    <FinanceReportModal
+      :visible="reportModalVisible"
+      :report-text="reportText"
+      :total-machines="reportTotals.totalMachines"
+      :gpu-machines="reportTotals.gpuMachines"
+      :total-amount="reportTotals.totalAmount"
+      @close="reportModalVisible = false"
     />
 
     <!-- Delete Confirmation Modal -->
