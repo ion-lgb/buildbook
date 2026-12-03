@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 开发计划与技术设计文档
+    url: https://github.com/ion-lgb/buildbook/blob/main/docs/DEVELOPMENT_PLAN.md
+    about: 提交功能建议前可先查阅已规划的架构与业务规格

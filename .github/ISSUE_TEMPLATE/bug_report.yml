@@ -1,0 +1,58 @@
+name: Bug Report / 问题反馈
+description: 反馈 BuildBook 在使用或编译过程中遇到的异常问题
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢提交问题反馈！请尽量提供完整环境与复现步骤，以便快速定位修复。
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统 / 平台
+      options:
+        - macOS (Apple Silicon / arm64)
+        - macOS (Intel / amd64)
+        - Windows 10/11 (amd64)
+        - Linux (amd64)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 软件版本
+      description: 例如 v1.0.0 或 commit hash
+      placeholder: v1.0.0
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰描述发生了什么问题
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      value: |
+        1. 打开页面「...」
+        2. 点击「...」
+        3. 观察到...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为 vs 实际结果
+      description: 说明你期望的正确行为以及实际出现的结果
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 补充信息 / 截图 / 错误提示
+      description: 如有弹窗报错信息或截图可粘贴于此（请注意脱敏个人客户数据）

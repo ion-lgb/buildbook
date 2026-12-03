@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  backend:
+    name: Go Vet & Unit Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+
+      - name: Install Linux GTK/WebKit headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - name: Ensure placeholder dist exists for go:embed
+        run: |
+          mkdir -p frontend/dist
+          if [ ! -f frontend/dist/index.html ]; then
+            echo '<!DOCTYPE html><html><body></body></html>' > frontend/dist/index.html
+          fi
+
+      - name: Run go vet
+        run: go vet -tags webkit2_41 ./...
+
+      - name: Run unit tests
+        run: go test -tags webkit2_41 -v -race ./...
+
+  frontend:
+    name: Frontend Typecheck & Build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Linux GTK/WebKit headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
+
+      - name: Generate Wails TypeScript bindings
+        run: |
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          mkdir -p frontend/dist
+          echo '<!DOCTYPE html><html><body></body></html>' > frontend/dist/index.html
+          wails generate module -tags webkit2_41
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Typecheck & Vite build
+        working-directory: frontend
+        run: npm run build
