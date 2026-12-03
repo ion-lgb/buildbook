@@ -361,29 +361,29 @@ defineExpose({
     <!-- Top Summary Cards + Primary Actions -->
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="grid grid-cols-3 gap-3">
-        <div class="min-w-[130px] rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm">
-          <div class="text-xs font-medium text-slate-500">
+        <div class="min-w-[130px] rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div class="text-xs font-medium text-slate-500 dark:text-slate-400">
             {{ hasActiveFilter ? '筛选单数' : '当前总单数' }}
           </div>
-          <div class="mt-0.5 text-xl font-bold text-slate-900 tabular-nums">
+          <div class="mt-0.5 text-xl font-bold text-slate-900 tabular-nums dark:text-slate-100">
             {{ summary.orderCount }}
-            <span class="text-xs font-normal text-slate-400">单</span>
+            <span class="text-xs font-normal text-slate-400 dark:text-slate-500">单</span>
           </div>
         </div>
-        <div class="min-w-[130px] rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm">
-          <div class="text-xs font-medium text-slate-500">
+        <div class="min-w-[130px] rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div class="text-xs font-medium text-slate-500 dark:text-slate-400">
             {{ hasActiveFilter ? '筛选台数' : '当前总台数' }}
           </div>
-          <div class="mt-0.5 text-xl font-bold text-slate-900 tabular-nums">
+          <div class="mt-0.5 text-xl font-bold text-slate-900 tabular-nums dark:text-slate-100">
             {{ summary.totalMachines }}
-            <span class="text-xs font-normal text-slate-400">台</span>
+            <span class="text-xs font-normal text-slate-400 dark:text-slate-500">台</span>
           </div>
         </div>
-        <div class="min-w-[160px] rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 shadow-sm">
-          <div class="text-xs font-medium text-blue-700">
+        <div class="min-w-[160px] rounded-xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 shadow-sm dark:border-blue-900/60 dark:bg-blue-950/40">
+          <div class="text-xs font-medium text-blue-700 dark:text-blue-300">
             {{ hasActiveFilter ? '筛选总金额' : '当前总金额' }}
           </div>
-          <div class="mt-0.5 text-xl font-bold text-blue-600 tabular-nums">
+          <div class="mt-0.5 text-xl font-bold text-blue-600 tabular-nums dark:text-blue-400">
             ¥ {{ formatMoney(summary.totalAmount) }}
           </div>
         </div>
@@ -393,28 +393,28 @@ defineExpose({
         <button
           type="button"
           :disabled="orders.length === 0"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-sm font-medium text-emerald-800 shadow-sm transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-sm font-medium text-emerald-800 shadow-sm transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-900/50"
           @click="openFinanceReport"
         >
-          <FileText class="h-4 w-4 text-emerald-600" />
+          <FileText class="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
           财务汇报
         </button>
         <button
           type="button"
           :disabled="exporting || orders.length === 0"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           @click="handleExportOnly"
         >
-          <Download class="h-4 w-4 text-slate-500" />
+          <Download class="h-4 w-4 text-slate-500 dark:text-slate-400" />
           {{ exporting ? '导出中...' : '仅导出 Excel' }}
         </button>
         <button
           type="button"
           :disabled="archiving || summary.orderCount === 0"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-sm font-medium text-amber-800 shadow-sm transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-sm font-medium text-amber-800 shadow-sm transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-900/50"
           @click="openArchiveDialog"
         >
-          <Archive class="h-4 w-4 text-amber-600" />
+          <Archive class="h-4 w-4 text-amber-600 dark:text-amber-400" />
           归档并导出 Excel
         </button>
         <button
@@ -429,14 +429,14 @@ defineExpose({
     </div>
 
     <!-- Filter Bar -->
-    <div class="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm">
+    <div class="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
       <div class="relative min-w-[200px] flex-1">
         <Search class="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
         <input
           v-model="filter.keyword"
           type="text"
           placeholder="搜索业务 / 客户 / 硬件型号关键词..."
-          class="w-full rounded-md border border-slate-300 bg-white py-1.5 pl-8 pr-2.5 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+          class="w-full rounded-md border border-slate-300 bg-white py-1.5 pl-8 pr-2.5 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder-slate-500"
           @input="scheduleFetch"
         />
       </div>
@@ -444,29 +444,29 @@ defineExpose({
         v-model="filter.salesperson"
         type="text"
         placeholder="按业务筛选"
-        class="w-28 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:outline-none"
+        class="w-28 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder-slate-500"
         @input="scheduleFetch"
       />
       <input
         v-model="filter.customer"
         type="text"
         placeholder="按客户筛选"
-        class="w-32 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:outline-none"
+        class="w-32 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder-slate-500"
         @input="scheduleFetch"
       />
-      <div class="flex items-center gap-1.5 text-xs text-slate-500">
+      <div class="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
         <span>日期</span>
         <input
           v-model="filter.startDate"
           type="date"
-          class="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
+          class="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
           @change="fetchOrders"
         />
         <span>至</span>
         <input
           v-model="filter.endDate"
           type="date"
-          class="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
+          class="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
           @change="fetchOrders"
         />
       </div>
@@ -475,8 +475,8 @@ defineExpose({
         class="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium transition"
         :class="
           hideEmptyCols
-            ? 'border-blue-300 bg-blue-50 text-blue-700'
-            : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+            ? 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+            : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
         "
         @click="hideEmptyCols = !hideEmptyCols"
       >
@@ -489,8 +489,8 @@ defineExpose({
         class="inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium transition"
         :class="
           showQuickSummary
-            ? 'border-blue-300 bg-blue-50 text-blue-700'
-            : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+            ? 'border-blue-300 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
+            : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
         "
         @click="showQuickSummary = !showQuickSummary"
       >
@@ -500,7 +500,7 @@ defineExpose({
       <button
         v-if="hasActiveFilter"
         type="button"
-        class="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+        class="inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
         @click="resetFilter"
       >
         <RotateCcw class="h-3.5 w-3.5" />
@@ -511,10 +511,10 @@ defineExpose({
     <!-- Collapsible Quick Salesperson / Customer Summary Strip -->
     <div
       v-if="showQuickSummary && orders.length > 0"
-      class="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs shadow-sm"
+      class="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs shadow-sm dark:border-slate-800 dark:bg-slate-900"
     >
       <div class="flex flex-wrap items-center gap-1.5">
-        <span class="shrink-0 font-semibold text-slate-500">按业务：</span>
+        <span class="shrink-0 font-semibold text-slate-500 dark:text-slate-400">按业务：</span>
         <button
           v-for="sp in quickGroupStats.salespeople"
           :key="sp.name"
@@ -523,7 +523,7 @@ defineExpose({
           :class="
             filter.salesperson.trim() === sp.name
               ? 'border-blue-500 bg-blue-600 text-white'
-              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50'
+              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-blue-300 hover:bg-blue-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-blue-600 dark:hover:bg-blue-950/60'
           "
           @click="toggleQuickSalesperson(sp.name)"
         >
@@ -532,7 +532,7 @@ defineExpose({
         </button>
       </div>
       <div class="flex flex-wrap items-center gap-1.5">
-        <span class="shrink-0 font-semibold text-slate-500">按客户：</span>
+        <span class="shrink-0 font-semibold text-slate-500 dark:text-slate-400">按客户：</span>
         <button
           v-for="cust in quickGroupStats.customers"
           :key="cust.name"
@@ -541,7 +541,7 @@ defineExpose({
           :class="
             filter.customer.trim() === cust.name
               ? 'border-indigo-500 bg-indigo-600 text-white'
-              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50'
+              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-indigo-600 dark:hover:bg-indigo-950/60'
           "
           @click="toggleQuickCustomer(cust.name)"
         >
@@ -552,81 +552,81 @@ defineExpose({
     </div>
 
     <!-- 16-Column Data Table -->
-    <div class="relative flex-1 overflow-auto rounded-xl border border-slate-200 bg-white shadow-sm">
+    <div class="relative flex-1 overflow-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
       <table
         class="w-full border-collapse text-left text-xs"
         :class="hideEmptyCols && hiddenColCount > 0 ? 'min-w-[960px]' : 'min-w-[1620px]'"
       >
-        <thead class="sticky top-0 z-20 bg-slate-100 text-slate-700 shadow-[inset_0_-1px_0_0_rgb(226,232,240)]">
+        <thead class="sticky top-0 z-20 bg-slate-100 text-slate-700 shadow-[inset_0_-1px_0_0_rgb(226,232,240)] dark:bg-slate-800 dark:text-slate-200 dark:shadow-[inset_0_-1px_0_0_rgb(51,65,85)]">
           <tr>
             <th
-              class="cursor-pointer select-none whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold hover:bg-slate-200/60 w-[104px]"
+              class="cursor-pointer select-none whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold hover:bg-slate-200/60 dark:border-slate-700 dark:hover:bg-slate-700/60 w-[104px]"
               @click="toggleSort('orderDate')"
             >
               <span class="inline-flex items-center gap-1">
                 日期
-                <ArrowUp v-if="sortKey === 'orderDate' && sortDir === 'asc'" class="h-3 w-3 text-blue-600" />
-                <ArrowDown v-else-if="sortKey === 'orderDate' && sortDir === 'desc'" class="h-3 w-3 text-blue-600" />
+                <ArrowUp v-if="sortKey === 'orderDate' && sortDir === 'asc'" class="h-3 w-3 text-blue-600 dark:text-blue-400" />
+                <ArrowDown v-else-if="sortKey === 'orderDate' && sortDir === 'desc'" class="h-3 w-3 text-blue-600 dark:text-blue-400" />
                 <ArrowUpDown v-else class="h-3 w-3 text-slate-400" />
               </span>
             </th>
-            <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold w-[80px]">业务</th>
-            <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold w-[110px]">客户</th>
+            <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold dark:border-slate-700 w-[80px]">业务</th>
+            <th class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold dark:border-slate-700 w-[110px]">客户</th>
             <th
               v-for="cat in visibleCategories"
               :key="cat"
-              class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold"
+              class="whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold dark:border-slate-700"
               :class="cat === '硬盘' || cat === 'CPU' || cat === '内存' ? 'min-w-[145px]' : 'min-w-[105px]'"
             >
               {{ cat }}
             </th>
             <th
-              class="cursor-pointer select-none whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold hover:bg-slate-200/60 w-[72px]"
+              class="cursor-pointer select-none whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold hover:bg-slate-200/60 dark:border-slate-700 dark:hover:bg-slate-700/60 w-[72px]"
               @click="toggleSort('machineQty')"
             >
               <span class="inline-flex items-center justify-end gap-1">
                 台数
-                <ArrowUp v-if="sortKey === 'machineQty' && sortDir === 'asc'" class="h-3 w-3 text-blue-600" />
-                <ArrowDown v-else-if="sortKey === 'machineQty' && sortDir === 'desc'" class="h-3 w-3 text-blue-600" />
+                <ArrowUp v-if="sortKey === 'machineQty' && sortDir === 'asc'" class="h-3 w-3 text-blue-600 dark:text-blue-400" />
+                <ArrowDown v-else-if="sortKey === 'machineQty' && sortDir === 'desc'" class="h-3 w-3 text-blue-600 dark:text-blue-400" />
                 <ArrowUpDown v-else class="h-3 w-3 text-slate-400" />
               </span>
             </th>
             <th
-              class="cursor-pointer select-none whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold hover:bg-slate-200/60 w-[90px]"
+              class="cursor-pointer select-none whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold hover:bg-slate-200/60 dark:border-slate-700 dark:hover:bg-slate-700/60 w-[90px]"
               @click="toggleSort('unitAmount')"
             >
               <span class="inline-flex items-center justify-end gap-1">
                 单台金额
-                <ArrowUp v-if="sortKey === 'unitAmount' && sortDir === 'asc'" class="h-3 w-3 text-blue-600" />
-                <ArrowDown v-else-if="sortKey === 'unitAmount' && sortDir === 'desc'" class="h-3 w-3 text-blue-600" />
+                <ArrowUp v-if="sortKey === 'unitAmount' && sortDir === 'asc'" class="h-3 w-3 text-blue-600 dark:text-blue-400" />
+                <ArrowDown v-else-if="sortKey === 'unitAmount' && sortDir === 'desc'" class="h-3 w-3 text-blue-600 dark:text-blue-400" />
                 <ArrowUpDown v-else class="h-3 w-3 text-slate-400" />
               </span>
             </th>
             <th
-              class="cursor-pointer select-none whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold hover:bg-slate-200/60 w-[96px]"
+              class="cursor-pointer select-none whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 text-right font-semibold hover:bg-slate-200/60 dark:border-slate-700 dark:hover:bg-slate-700/60 w-[96px]"
               @click="toggleSort('totalAmount')"
             >
               <span class="inline-flex items-center justify-end gap-1">
                 金额
-                <ArrowUp v-if="sortKey === 'totalAmount' && sortDir === 'asc'" class="h-3 w-3 text-blue-600" />
-                <ArrowDown v-else-if="sortKey === 'totalAmount' && sortDir === 'desc'" class="h-3 w-3 text-blue-600" />
+                <ArrowUp v-if="sortKey === 'totalAmount' && sortDir === 'asc'" class="h-3 w-3 text-blue-600 dark:text-blue-400" />
+                <ArrowDown v-else-if="sortKey === 'totalAmount' && sortDir === 'desc'" class="h-3 w-3 text-blue-600 dark:text-blue-400" />
                 <ArrowUpDown v-else class="h-3 w-3 text-slate-400" />
               </span>
             </th>
-            <th class="sticky right-0 z-30 whitespace-nowrap bg-slate-100 px-2.5 py-2.5 text-center font-semibold shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] w-[144px]">
+            <th class="sticky right-0 z-30 whitespace-nowrap bg-slate-100 px-2.5 py-2.5 text-center font-semibold shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] dark:bg-slate-800 dark:shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.4)] w-[144px]">
               操作
             </th>
           </tr>
         </thead>
 
-        <tbody class="divide-y divide-slate-200">
+        <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
           <tr v-if="!loading && sortedOrders.length === 0">
-            <td :colspan="7 + visibleCategories.length" class="px-6 py-16 text-center text-sm text-slate-400">
+            <td :colspan="7 + visibleCategories.length" class="px-6 py-16 text-center text-sm text-slate-400 dark:text-slate-500">
               <div class="mx-auto max-w-sm space-y-2">
-                <p class="font-medium text-slate-500">
+                <p class="font-medium text-slate-500 dark:text-slate-300">
                   {{ hasActiveFilter ? '没有符合筛选条件的装机单' : '当前统计周期暂无装机记录' }}
                 </p>
-                <p class="text-xs text-slate-400">
+                <p class="text-xs text-slate-400 dark:text-slate-500">
                   点击右上角「新建装机单」（或按 ⌘/Ctrl+N）开始录入，支持拼音首字母智能联想与多型号硬盘组合
                 </p>
               </div>
@@ -637,44 +637,44 @@ defineExpose({
             v-for="order in sortedOrders"
             :key="order.id"
             title="双击可快速编辑"
-            class="group cursor-pointer transition-colors hover:bg-blue-50/40"
+            class="group cursor-pointer transition-colors hover:bg-blue-50/40 dark:hover:bg-slate-800/70"
             @dblclick="openEdit(order)"
           >
-            <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 text-slate-700 tabular-nums">
+            <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 text-slate-700 tabular-nums dark:border-slate-800 dark:text-slate-300">
               {{ order.orderDate }}
             </td>
-            <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 font-medium text-slate-900">
+            <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 font-medium text-slate-900 dark:border-slate-800 dark:text-slate-100">
               {{ order.salesperson }}
             </td>
-            <td class="border-r border-slate-100 px-2.5 py-2 font-medium text-slate-800">
+            <td class="border-r border-slate-100 px-2.5 py-2 font-medium text-slate-800 dark:border-slate-800 dark:text-slate-200">
               {{ order.customer }}
             </td>
             <td
               v-for="cat in visibleCategories"
               :key="cat"
-              class="border-r border-slate-100 px-2.5 py-2 leading-relaxed text-slate-700"
+              class="border-r border-slate-100 px-2.5 py-2 leading-relaxed text-slate-700 dark:border-slate-800 dark:text-slate-300"
             >
               <span v-if="order.hardwareSummary?.[cat]">{{ order.hardwareSummary[cat] }}</span>
-              <span v-else class="text-slate-300">-</span>
+              <span v-else class="text-slate-300 dark:text-slate-600">-</span>
             </td>
-            <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 text-right font-semibold text-slate-900 tabular-nums">
+            <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 text-right font-semibold text-slate-900 tabular-nums dark:border-slate-800 dark:text-slate-100">
               {{ order.machineQty }}
             </td>
-            <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 text-right text-slate-700 tabular-nums">
+            <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 text-right text-slate-700 tabular-nums dark:border-slate-800 dark:text-slate-300">
               {{ formatMoney(order.unitAmount) }}
             </td>
-            <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 text-right font-bold text-blue-600 tabular-nums">
+            <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 text-right font-bold text-blue-600 tabular-nums dark:border-slate-800 dark:text-blue-400">
               {{ formatMoney(order.totalAmount) }}
             </td>
             <td
-              class="sticky right-0 z-10 whitespace-nowrap bg-white px-2 py-1.5 text-center shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] group-hover:bg-blue-50/80"
+              class="sticky right-0 z-10 whitespace-nowrap bg-white px-2 py-1.5 text-center shadow-[-4px_0_8px_-4px_rgba(15,23,42,0.08)] group-hover:bg-blue-50/80 dark:bg-slate-900 dark:shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.4)] dark:group-hover:bg-slate-800"
               @dblclick.stop
             >
               <div class="inline-flex items-center gap-1">
                 <button
                   type="button"
                   title="复制配置文本"
-                  class="rounded p-1 text-slate-500 hover:bg-emerald-100 hover:text-emerald-700"
+                  class="rounded p-1 text-slate-500 hover:bg-emerald-100 hover:text-emerald-700 dark:text-slate-400 dark:hover:bg-emerald-950/60 dark:hover:text-emerald-400"
                   @click="copyOrderText(order)"
                 >
                   <ClipboardCopy class="h-3.5 w-3.5" />
@@ -682,7 +682,7 @@ defineExpose({
                 <button
                   type="button"
                   title="复制为新单"
-                  class="rounded p-1 text-slate-500 hover:bg-blue-100 hover:text-blue-700"
+                  class="rounded p-1 text-slate-500 hover:bg-blue-100 hover:text-blue-700 dark:text-slate-400 dark:hover:bg-blue-950/60 dark:hover:text-blue-400"
                   @click="openDuplicate(order)"
                 >
                   <Copy class="h-3.5 w-3.5" />
@@ -690,7 +690,7 @@ defineExpose({
                 <button
                   type="button"
                   title="编辑"
-                  class="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-800"
+                  class="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-200"
                   @click="openEdit(order)"
                 >
                   <Pencil class="h-3.5 w-3.5" />
@@ -698,7 +698,7 @@ defineExpose({
                 <button
                   type="button"
                   title="删除"
-                  class="rounded p-1 text-slate-400 hover:bg-rose-100 hover:text-rose-600"
+                  class="rounded p-1 text-slate-400 hover:bg-rose-100 hover:text-rose-600 dark:text-slate-500 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
                   @click="pendingDeleteOrder = order"
                 >
                   <Trash2 class="h-3.5 w-3.5" />
@@ -710,20 +710,20 @@ defineExpose({
 
         <tfoot
           v-if="sortedOrders.length > 0"
-          class="sticky bottom-0 z-20 bg-slate-100 font-semibold text-slate-900 shadow-[inset_0_1px_0_0_rgb(203,213,225)]"
+          class="sticky bottom-0 z-20 bg-slate-100 font-semibold text-slate-900 shadow-[inset_0_1px_0_0_rgb(203,213,225)] dark:bg-slate-800 dark:text-slate-100 dark:shadow-[inset_0_1px_0_0_rgb(51,65,85)]"
         >
           <tr>
-            <td :colspan="3 + visibleCategories.length" class="border-r border-slate-200 px-3 py-2.5 text-left">
+            <td :colspan="3 + visibleCategories.length" class="border-r border-slate-200 px-3 py-2.5 text-left dark:border-slate-700">
               合计（共 {{ summary.orderCount }} 单）
             </td>
-            <td class="border-r border-slate-200 px-2.5 py-2.5 text-right tabular-nums">
+            <td class="border-r border-slate-200 px-2.5 py-2.5 text-right tabular-nums dark:border-slate-700">
               {{ summary.totalMachines }}
             </td>
-            <td class="border-r border-slate-200 px-2.5 py-2.5 text-right text-slate-400">-</td>
-            <td class="border-r border-slate-200 px-2.5 py-2.5 text-right text-blue-700 tabular-nums">
+            <td class="border-r border-slate-200 px-2.5 py-2.5 text-right text-slate-400 dark:border-slate-700 dark:text-slate-500">-</td>
+            <td class="border-r border-slate-200 px-2.5 py-2.5 text-right text-blue-700 tabular-nums dark:border-slate-700 dark:text-blue-400">
               ¥ {{ formatMoney(summary.totalAmount) }}
             </td>
-            <td class="sticky right-0 z-30 bg-slate-100 px-2.5 py-2.5"></td>
+            <td class="sticky right-0 z-30 bg-slate-100 px-2.5 py-2.5 dark:bg-slate-800"></td>
           </tr>
         </tfoot>
       </table>
@@ -767,9 +767,9 @@ defineExpose({
         v-if="pendingDeleteOrder"
         class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
       >
-        <div class="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl">
-          <h3 class="text-base font-semibold text-slate-900">确认删除装机单？</h3>
-          <p class="mt-2 text-sm text-slate-600">
+        <div class="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+          <h3 class="text-base font-semibold text-slate-900 dark:text-slate-100">确认删除装机单？</h3>
+          <p class="mt-2 text-sm text-slate-600 dark:text-slate-300">
             将删除 {{ pendingDeleteOrder.orderDate }} · {{ pendingDeleteOrder.salesperson }} ·
             {{ pendingDeleteOrder.customer }}（{{ pendingDeleteOrder.machineQty }} 台，¥{{
               formatMoney(pendingDeleteOrder.totalAmount)
@@ -779,7 +779,7 @@ defineExpose({
             <button
               type="button"
               :disabled="deleting"
-              class="rounded-md border border-slate-300 px-3.5 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+              class="rounded-md border border-slate-300 px-3.5 py-1.5 text-sm text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
               @click="pendingDeleteOrder = null"
             >
               取消

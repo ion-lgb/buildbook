@@ -9,6 +9,10 @@
     height: 100%;
     overflow: hidden;
   }
+
+  html.dark {
+    color-scheme: dark;
+  }
 }
 
 /* Custom subtle scrollbars for dense desktop tables */
@@ -25,4 +29,10 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(100, 116, 139, 0.7);
+}
+html.dark ::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.5);
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.7);
 }

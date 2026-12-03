@@ -47,7 +47,7 @@ function removeRow(index: number) {
 
 <template>
   <div class="grid grid-cols-[68px_1fr] items-start gap-2.5 py-1.5">
-    <label class="pt-1.5 text-right text-xs font-semibold text-slate-600">
+    <label class="pt-1.5 text-right text-xs font-semibold text-slate-600 dark:text-slate-300">
       {{ category }}
     </label>
     <div class="space-y-1.5">
@@ -71,14 +71,14 @@ function removeRow(index: number) {
           step="1"
           :value="row.quantity"
           aria-label="配件数量"
-          class="w-16 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-center text-sm text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+          class="w-16 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-center text-sm text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           @input="updateQuantity(idx, $event)"
         />
         <button
           v-if="idx === 0"
           type="button"
           :title="`添加一行${category}`"
-          class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600"
+          class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-blue-600 dark:hover:bg-blue-950/60 dark:hover:text-blue-400"
           @click="addRow"
         >
           <Plus class="h-4 w-4" />
@@ -87,7 +87,7 @@ function removeRow(index: number) {
           v-else
           type="button"
           title="删除此行"
-          class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-slate-500 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600"
+          class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-slate-500 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:border-rose-700 dark:hover:bg-rose-950/60 dark:hover:text-rose-400"
           @click="removeRow(idx)"
         >
           <Minus class="h-4 w-4" />

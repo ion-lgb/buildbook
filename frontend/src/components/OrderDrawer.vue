@@ -330,14 +330,14 @@ function onFormKeydown(e: KeyboardEvent) {
       class="fixed inset-0 z-50 flex justify-end bg-slate-900/35 backdrop-blur-[1px]"
       @keydown="onFormKeydown"
     >
-      <div class="flex h-full w-full max-w-[680px] flex-col bg-white shadow-2xl">
+      <div class="flex h-full w-full max-w-[680px] flex-col bg-white shadow-2xl dark:bg-slate-900">
         <!-- Header -->
-        <div class="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+        <div class="flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
           <div class="flex items-center gap-3">
-            <h2 class="text-base font-semibold text-slate-900">{{ drawerTitle }}</h2>
+            <h2 class="text-base font-semibold text-slate-900 dark:text-slate-100">{{ drawerTitle }}</h2>
             <span
               v-if="mode === 'duplicate'"
-              class="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700"
+              class="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700 dark:bg-blue-950/70 dark:text-blue-300"
             >
               已带入原单配置
             </span>
@@ -345,7 +345,7 @@ function onFormKeydown(e: KeyboardEvent) {
           <div class="flex items-center gap-2">
             <select
               v-model="selectedTemplateId"
-              class="h-8 max-w-[180px] rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none"
+              class="h-8 max-w-[180px] rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
               @change="applyTemplate"
             >
               <option value="">从配置模板导入...</option>
@@ -355,7 +355,7 @@ function onFormKeydown(e: KeyboardEvent) {
             </select>
             <button
               type="button"
-              class="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              class="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-300"
               @click="emit('close')"
             >
               <X class="h-5 w-5" />
@@ -366,19 +366,19 @@ function onFormKeydown(e: KeyboardEvent) {
         <!-- Scrollable Body -->
         <div class="flex-1 overflow-y-auto px-5 py-4">
           <!-- Basic Info -->
-          <div class="mb-4 grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+          <div class="mb-4 grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/60">
             <div>
-              <label class="mb-1 block text-xs font-semibold text-slate-600">
+              <label class="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                 日期 <span class="text-rose-500">*</span>
               </label>
               <input
                 v-model="form.orderDate"
                 type="date"
-                class="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                class="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
             <div>
-              <label class="mb-1 block text-xs font-semibold text-slate-600">
+              <label class="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                 业务 <span class="text-rose-500">*</span>
               </label>
               <SmartCombobox
@@ -388,7 +388,7 @@ function onFormKeydown(e: KeyboardEvent) {
               />
             </div>
             <div>
-              <label class="mb-1 block text-xs font-semibold text-slate-600">
+              <label class="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                 客户 <span class="text-rose-500">*</span>
               </label>
               <SmartCombobox
@@ -400,14 +400,14 @@ function onFormKeydown(e: KeyboardEvent) {
           </div>
 
           <!-- 10 Hardware Categories -->
-          <div class="rounded-lg border border-slate-200 bg-white px-3 py-2">
-            <div class="mb-1 flex items-center justify-between border-b border-slate-100 pb-1.5">
-              <span class="text-xs font-semibold text-slate-700">硬件配置明细</span>
-              <span class="text-[11px] text-slate-400">
+          <div class="rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900">
+            <div class="mb-1 flex items-center justify-between border-b border-slate-100 pb-1.5 dark:border-slate-800">
+              <span class="text-xs font-semibold text-slate-700 dark:text-slate-200">硬件配置明细</span>
+              <span class="text-[11px] text-slate-400 dark:text-slate-500">
                 同类多型号点击右侧 + 增行，列表自动用 " / " 拼接
               </span>
             </div>
-            <div class="divide-y divide-slate-100">
+            <div class="divide-y divide-slate-100 dark:divide-slate-800">
               <HardwareGroupInput
                 v-for="cat in HARDWARE_CATEGORIES"
                 :key="cat"
@@ -422,13 +422,13 @@ function onFormKeydown(e: KeyboardEvent) {
           <!-- Inline Save as Template Box -->
           <div
             v-if="showSaveTemplateBox"
-            class="mt-3 flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50/70 p-2.5"
+            class="mt-3 flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50/70 p-2.5 dark:border-blue-900/60 dark:bg-blue-950/40"
           >
             <input
               v-model="newTemplateName"
               type="text"
               placeholder="输入新模板名称（如：双路 8480+ 4U 存储型）"
-              class="flex-1 rounded-md border border-blue-300 bg-white px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none"
+              class="flex-1 rounded-md border border-blue-300 bg-white px-2.5 py-1.5 text-sm focus:border-blue-500 focus:outline-none dark:border-blue-800 dark:bg-slate-800 dark:text-slate-100"
               @keydown.enter.prevent="handleSaveAsTemplate"
             />
             <button
@@ -441,7 +441,7 @@ function onFormKeydown(e: KeyboardEvent) {
             </button>
             <button
               type="button"
-              class="rounded-md px-2 py-1.5 text-xs text-slate-600 hover:bg-slate-200/70"
+              class="rounded-md px-2 py-1.5 text-xs text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-slate-800"
               @click="showSaveTemplateBox = false"
             >
               取消
@@ -450,29 +450,29 @@ function onFormKeydown(e: KeyboardEvent) {
         </div>
 
         <!-- Sticky Footer -->
-        <div class="border-t border-slate-200 bg-slate-50 px-5 py-3.5">
+        <div class="border-t border-slate-200 bg-slate-50 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-800/70">
           <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
             <div class="flex items-center gap-3">
               <div>
-                <label class="mb-0.5 block text-[11px] font-semibold text-slate-500">台数</label>
+                <label class="mb-0.5 block text-[11px] font-semibold text-slate-500 dark:text-slate-400">台数</label>
                 <input
                   v-model.number="form.machineQty"
                   type="number"
                   min="1"
                   step="1"
-                  class="w-24 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  class="w-24 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                 />
               </div>
               <span class="pt-4 text-sm font-semibold text-slate-400">×</span>
               <div>
-                <label class="mb-0.5 block text-[11px] font-semibold text-slate-500">单台金额 (元)</label>
+                <label class="mb-0.5 block text-[11px] font-semibold text-slate-500 dark:text-slate-400">单台金额 (元)</label>
                 <div class="flex flex-wrap items-center gap-1.5">
                   <input
                     v-model.number="form.unitAmount"
                     type="number"
                     min="0"
                     step="any"
-                    class="w-24 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                    class="w-24 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-900 tabular-nums focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                   <div class="flex flex-wrap items-center gap-1">
                     <button
@@ -482,8 +482,8 @@ function onFormKeydown(e: KeyboardEvent) {
                       class="inline-flex items-center gap-0.5 rounded-md border px-2 py-1 text-xs font-medium tabular-nums transition"
                       :class="
                         Number(form.unitAmount) === preset
-                          ? 'border-blue-500 bg-blue-50 text-blue-700'
-                          : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600'
+                          ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-blue-300 hover:text-blue-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-blue-500 dark:hover:text-blue-400'
                       "
                       @click="editingPresets ? removeAmountPreset(preset) : (form.unitAmount = preset)"
                     >
@@ -492,7 +492,7 @@ function onFormKeydown(e: KeyboardEvent) {
                     </button>
                     <button
                       type="button"
-                      class="rounded px-1.5 py-1 text-[11px] text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                      class="rounded px-1.5 py-1 text-[11px] text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200"
                       @click="editingPresets = !editingPresets"
                     >
                       {{ editingPresets ? '完成' : '自定义' }}
@@ -506,12 +506,12 @@ function onFormKeydown(e: KeyboardEvent) {
                     min="1"
                     step="any"
                     placeholder="新增金额档位"
-                    class="w-28 rounded border border-slate-300 bg-white px-2 py-0.5 text-xs focus:border-blue-500 focus:outline-none"
+                    class="w-28 rounded border border-slate-300 bg-white px-2 py-0.5 text-xs focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     @keydown.enter.prevent="addAmountPreset"
                   />
                   <button
                     type="button"
-                    class="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-white hover:bg-slate-700"
+                    class="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-white hover:bg-slate-700 dark:bg-blue-600 dark:hover:bg-blue-500"
                     @click="addAmountPreset"
                   >
                     添加
@@ -522,8 +522,8 @@ function onFormKeydown(e: KeyboardEvent) {
             </div>
 
             <div class="text-right">
-              <div class="text-[11px] font-medium text-slate-500">本单金额</div>
-              <div class="text-xl font-bold text-blue-600 tabular-nums">
+              <div class="text-[11px] font-medium text-slate-500 dark:text-slate-400">本单金额</div>
+              <div class="text-xl font-bold text-blue-600 tabular-nums dark:text-blue-400">
                 ¥ {{ formatMoney(liveTotalAmount) }}
               </div>
             </div>
@@ -533,7 +533,7 @@ function onFormKeydown(e: KeyboardEvent) {
             <div class="flex items-center gap-3">
               <button
                 type="button"
-                class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                class="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 @click="showSaveTemplateBox = !showSaveTemplateBox"
               >
                 <BookmarkPlus class="h-3.5 w-3.5" />
@@ -541,12 +541,12 @@ function onFormKeydown(e: KeyboardEvent) {
               </button>
               <label
                 v-if="mode !== 'edit'"
-                class="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-600"
+                class="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300"
               >
                 <input
                   v-model="keepBasicOnContinue"
                   type="checkbox"
-                  class="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                  class="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 dark:border-slate-600 dark:bg-slate-800"
                 />
                 <span>再录保留日期/业务/客户</span>
               </label>
@@ -555,7 +555,7 @@ function onFormKeydown(e: KeyboardEvent) {
             <div class="flex items-center gap-2">
               <button
                 type="button"
-                class="rounded-md border border-slate-300 bg-white px-3.5 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100"
+                class="rounded-md border border-slate-300 bg-white px-3.5 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 @click="emit('close')"
               >
                 取消
@@ -564,7 +564,7 @@ function onFormKeydown(e: KeyboardEvent) {
                 v-if="mode !== 'edit'"
                 type="button"
                 :disabled="saving"
-                class="rounded-md border border-blue-200 bg-blue-50 px-3.5 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+                class="rounded-md border border-blue-200 bg-blue-50 px-3.5 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-900/60"
                 @click="handleSave(true)"
               >
                 保存并再录一单

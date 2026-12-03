@@ -5,13 +5,17 @@ import {
   BarChart3,
   ClipboardList,
   Layers,
+  Monitor,
+  Moon,
   Server,
   Settings,
+  Sun,
   X,
 } from 'lucide-vue-next'
 import { ListTemplates } from '../wailsjs/go/main/App'
 import type { model } from '../wailsjs/go/models'
 import { useDictStore } from './composables/useDictStore'
+import { useTheme } from './composables/useTheme'
 import { useToast } from './composables/useToast'
 import ArchivesView from './views/ArchivesView.vue'
 import CurrentOrdersView from './views/CurrentOrdersView.vue'
@@ -33,6 +37,7 @@ const settingsViewRef = ref<InstanceType<typeof SettingsView> | null>(null)
 
 const dictStore = useDictStore()
 const toast = useToast()
+const { themeMode, setTheme } = useTheme()
 
 const navItems: Array<{ key: TabKey; label: string; icon: any }> = [
   { key: 'current', label: '当前统计', icon: ClipboardList },
@@ -101,16 +106,16 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="flex h-screen w-screen overflow-hidden bg-slate-100 text-slate-900">
+  <div class="flex h-screen w-screen overflow-hidden bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
     <!-- Left Sidebar -->
-    <aside class="flex w-52 shrink-0 flex-col border-r border-slate-200 bg-white">
-      <div class="flex items-center gap-2.5 border-b border-slate-200 px-4 py-4">
+    <aside class="flex w-52 shrink-0 flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <div class="flex items-center gap-2.5 border-b border-slate-200 px-4 py-4 dark:border-slate-800">
         <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white shadow-sm">
           <Server class="h-5 w-5" />
         </div>
         <div>
-          <div class="text-sm font-bold tracking-tight text-slate-900">BuildBook</div>
-          <div class="text-[11px] text-slate-500">服务器装机簿</div>
+          <div class="text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">BuildBook</div>
+          <div class="text-[11px] text-slate-500 dark:text-slate-400">服务器装机簿</div>
         </div>
       </div>
 
@@ -122,8 +127,8 @@ onUnmounted(() => {
           class="flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition"
           :class="
             activeTab === item.key
-              ? 'bg-blue-50 text-blue-700'
-              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100'
           "
           @click="activeTab = item.key"
         >
@@ -131,7 +136,7 @@ onUnmounted(() => {
             <component
               :is="item.icon"
               class="h-4 w-4"
-              :class="activeTab === item.key ? 'text-blue-600' : 'text-slate-400'"
+              :class="activeTab === item.key ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 dark:text-slate-500'"
             />
             {{ item.label }}
           </span>
@@ -141,7 +146,7 @@ onUnmounted(() => {
             :class="
               activeTab === 'current'
                 ? 'bg-blue-600 text-white'
-                : 'bg-slate-200 text-slate-700'
+                : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
             "
           >
             {{ activeOrderCount }}
@@ -149,9 +154,53 @@ onUnmounted(() => {
         </button>
       </nav>
 
-      <div class="border-t border-slate-200 px-4 py-3 text-[11px] text-slate-400">
-        <div>SQLite 本地单文件存储</div>
-        <div class="mt-0.5">快捷键：⌘/Ctrl + Enter 保存</div>
+      <div class="space-y-2.5 border-t border-slate-200 px-3 py-3 dark:border-slate-800">
+        <div class="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+          <button
+            type="button"
+            class="inline-flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-medium transition"
+            :class="
+              themeMode === 'light'
+                ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-slate-100'
+                : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+            "
+            @click="setTheme('light')"
+          >
+            <Sun class="h-3 w-3" />
+            浅色
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-medium transition"
+            :class="
+              themeMode === 'dark'
+                ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-slate-100'
+                : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+            "
+            @click="setTheme('dark')"
+          >
+            <Moon class="h-3 w-3" />
+            深色
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center gap-1 rounded-md py-1 text-[11px] font-medium transition"
+            :class="
+              themeMode === 'system'
+                ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-slate-100'
+                : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+            "
+            @click="setTheme('system')"
+          >
+            <Monitor class="h-3 w-3" />
+            自动
+          </button>
+        </div>
+
+        <div class="px-1 text-[11px] text-slate-400 dark:text-slate-500">
+          <div>⌘/Ctrl + N 快速新建单据</div>
+          <div class="mt-0.5">⌘/Ctrl + Enter 保存表单</div>
+        </div>
       </div>
     </aside>
 
@@ -194,9 +243,9 @@ onUnmounted(() => {
         :key="t.id"
         class="pointer-events-auto flex items-start justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-xs font-medium shadow-lg"
         :class="{
-          'border-emerald-200 bg-emerald-50 text-emerald-900': t.type === 'success',
-          'border-rose-200 bg-rose-50 text-rose-900': t.type === 'error',
-          'border-blue-200 bg-blue-50 text-blue-900': t.type === 'info',
+          'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-100': t.type === 'success',
+          'border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950/90 dark:text-rose-100': t.type === 'error',
+          'border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-800 dark:bg-blue-950/90 dark:text-blue-100': t.type === 'info',
         }"
       >
         <span class="leading-relaxed break-all">{{ t.message }}</span>

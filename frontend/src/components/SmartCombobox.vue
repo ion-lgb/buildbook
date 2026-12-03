@@ -186,7 +186,7 @@ defineExpose({
       autocomplete="off"
       spellcheck="false"
       :class="[
-        'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-7 text-sm text-slate-900 placeholder-slate-400 transition focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-100',
+        'w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-7 text-sm text-slate-900 placeholder-slate-400 transition focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder-slate-500 dark:disabled:bg-slate-900',
         inputClass,
       ]"
       @focus="openDropdown"
@@ -198,7 +198,7 @@ defineExpose({
       type="button"
       tabindex="-1"
       :disabled="disabled"
-      class="absolute inset-y-0 right-0 flex items-center px-1.5 text-slate-400 hover:text-slate-600"
+      class="absolute inset-y-0 right-0 flex items-center px-1.5 text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
       @mousedown.prevent="toggleDropdown"
     >
       <ChevronDown class="h-3.5 w-3.5 transition-transform" :class="isOpen ? 'rotate-180' : ''" />
@@ -207,7 +207,7 @@ defineExpose({
     <ul
       v-if="isOpen && filteredOptions.length > 0"
       ref="listRef"
-      class="absolute left-0 right-0 top-full z-40 mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg ring-1 ring-black/5"
+      class="absolute left-0 right-0 top-full z-40 mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg ring-1 ring-black/5 dark:border-slate-700 dark:bg-slate-800 dark:ring-white/10"
     >
       <li
         v-for="(item, idx) in filteredOptions"
@@ -215,16 +215,16 @@ defineExpose({
         class="flex cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-sm transition-colors"
         :class="
           idx === highlightedIndex
-            ? 'bg-blue-50 text-blue-900'
-            : 'text-slate-700 hover:bg-slate-50'
+            ? 'bg-blue-50 text-blue-900 dark:bg-blue-900/60 dark:text-blue-100'
+            : 'text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-700/60'
         "
         @mousedown.prevent="selectOption(item)"
         @mouseenter="highlightedIndex = idx"
       >
         <span class="truncate font-medium">{{ item.value }}</span>
         <span
-          class="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-normal text-slate-500 tabular-nums"
-          :class="idx === highlightedIndex ? 'bg-blue-100 text-blue-700' : ''"
+          class="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-normal text-slate-500 tabular-nums dark:bg-slate-700 dark:text-slate-300"
+          :class="idx === highlightedIndex ? 'bg-blue-100 text-blue-700 dark:bg-blue-800 dark:text-blue-200' : ''"
         >
           {{ item.useCount }}次
         </span>
