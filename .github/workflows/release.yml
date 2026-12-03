@@ -5,23 +5,67 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Dry-run version tag (e.g. v1.1.0)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
-    name: Go Unit Tests
+    name: Vet, Test & Frontend Check
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.26'
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Linux GTK/WebKit headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - name: Ensure placeholder dist exists for go:embed
+        run: |
+          mkdir -p frontend/dist
+          if [ ! -f frontend/dist/index.html ]; then
+            echo '<!DOCTYPE html><html><body></body></html>' > frontend/dist/index.html
+          fi
+
+      - name: Run go vet
+        run: go vet -tags webkit2_41 ./...
 
       - name: Run Go unit tests
-        run: go test -v ./...
+        run: go test -tags webkit2_41 -v -race ./...
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
+
+      - name: Generate Wails TypeScript bindings
+        run: |
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          wails generate module -tags webkit2_41
+
+      - name: Typecheck & build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
 
   build:
     name: Build (${{ matrix.name }})
@@ -33,18 +77,12 @@ jobs:
           - name: macOS Universal
             os: macos-latest
             platform: darwin/universal
-            tags: ''
-            artifact_name: BuildBook-macOS-universal.zip
           - name: Windows amd64
             os: windows-latest
             platform: windows/amd64
-            tags: ''
-            artifact_name: BuildBook-windows-amd64.zip
           - name: Linux amd64
             os: ubuntu-24.04
             platform: linux/amd64
-            tags: '-tags webkit2_41'
-            artifact_name: BuildBook-linux-amd64.tar.gz
 
     runs-on: ${{ matrix.os }}
 
@@ -53,7 +91,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.26'
+          go-version-file: go.mod
 
       - uses: actions/setup-node@v4
         with:
@@ -61,11 +99,52 @@ jobs:
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
+      - name: Resolve release version metadata
+        id: version
+        shell: bash
+        run: |
+          RAW_TAG="${{ inputs.tag }}"
+          if [ -z "$RAW_TAG" ]; then
+            if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+              RAW_TAG="${{ github.ref_name }}"
+            else
+              RAW_TAG="v1.1.0-dev"
+            fi
+          fi
+          CLEAN_SEMVER="$(echo "$RAW_TAG" | sed -E 's/^v//; s/-.*$//')"
+          if ! [[ "$CLEAN_SEMVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            CLEAN_SEMVER="1.1.0"
+          fi
+          DEB_VER="$(echo "$RAW_TAG" | sed -E 's/^v//; s/-/~/g')"
+          echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
+          echo "semver=${CLEAN_SEMVER}" >> "$GITHUB_OUTPUT"
+          echo "deb_ver=${DEB_VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Inject version into wails.json
+        shell: bash
+        run: |
+          python3 -c '
+          import json
+          with open("wails.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          data.setdefault("info", {})["productVersion"] = "${{ steps.version.outputs.semver }}"
+          with open("wails.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          '
+
       - name: Install Linux WebKitGTK dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - name: Install NSIS on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install nsis -y
+          echo "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
@@ -78,33 +157,86 @@ jobs:
             echo '<!DOCTYPE html><html><body></body></html>' > frontend/dist/index.html
           fi
 
-      - name: Build Wails application
-        shell: bash
-        run: |
-          export PATH="$(go env GOPATH)/bin:$PATH"
-          wails build -clean -platform ${{ matrix.platform }} ${{ matrix.tags }}
-
-      - name: Package macOS artifact
+      - name: Build macOS Universal App
         if: runner.os == 'macOS'
         run: |
-          cd build/bin
-          ditto -c -k --sequesterRsrc --keepParent BuildBook.app "../../${{ matrix.artifact_name }}"
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          wails build -clean -platform darwin/universal
 
-      - name: Package Windows artifact
+      - name: Package macOS DMG & ZIP
+        if: runner.os == 'macOS'
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          mkdir -p release-assets dmg-stage
+          cp -R build/bin/BuildBook.app dmg-stage/
+          ln -s /Applications dmg-stage/Applications
+          hdiutil create -volname "BuildBook" -srcfolder dmg-stage -ov -format UDZO "release-assets/BuildBook-${TAG}-macOS-universal.dmg"
+          (cd build/bin && ditto -c -k --sequesterRsrc --keepParent BuildBook.app "../../release-assets/BuildBook-${TAG}-macOS-universal.zip")
+
+      - name: Build Windows Installer & Portable Executable
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Compress-Archive -Path "build/bin/BuildBook.exe" -DestinationPath "${{ matrix.artifact_name }}"
+          $env:PATH = "$(go env GOPATH)\bin;" + $env:PATH
+          wails build -clean -nsis -platform windows/amd64
+          $TAG = "${{ steps.version.outputs.tag }}"
+          New-Item -ItemType Directory -Force -Path "release-assets" | Out-Null
+          Copy-Item "build\bin\BuildBook-amd64-installer.exe" "release-assets\BuildBook-${TAG}-windows-amd64-setup.exe"
+          Compress-Archive -Path "build\bin\BuildBook.exe" -DestinationPath "release-assets\BuildBook-${TAG}-windows-amd64-portable.zip"
 
-      - name: Package Linux artifact
+      - name: Build Linux Executable
         if: runner.os == 'Linux'
         run: |
-          tar -czf "${{ matrix.artifact_name }}" -C build/bin BuildBook
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          wails build -clean -tags webkit2_41 -platform linux/amd64
+
+      - name: Package Linux DEB & TAR.GZ
+        if: runner.os == 'Linux'
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          DEB_VER="${{ steps.version.outputs.deb_ver }}"
+          mkdir -p release-assets
+          tar -czf "release-assets/BuildBook-${TAG}-linux-amd64.tar.gz" -C build/bin BuildBook
+
+          PKG_DIR="deb-pkg"
+          mkdir -p "${PKG_DIR}/DEBIAN" \
+                   "${PKG_DIR}/usr/bin" \
+                   "${PKG_DIR}/usr/share/applications" \
+                   "${PKG_DIR}/usr/share/icons/hicolor/256x256/apps"
+          install -m 755 build/bin/BuildBook "${PKG_DIR}/usr/bin/buildbook"
+          install -m 644 build/appicon.png "${PKG_DIR}/usr/share/icons/hicolor/256x256/apps/buildbook.png"
+
+          cat > "${PKG_DIR}/usr/share/applications/buildbook.desktop" <<'DESKTOP'
+          [Desktop Entry]
+          Name=BuildBook
+          Name[zh_CN]=BuildBook 装机簿
+          Comment=面向服务器装配师的轻量级装机统计与提成记账桌面软件
+          Exec=/usr/bin/buildbook
+          Icon=buildbook
+          Terminal=false
+          Type=Application
+          Categories=Office;Utility;
+          DESKTOP
+
+          cat > "${PKG_DIR}/DEBIAN/control" <<CONTROL
+          Package: buildbook
+          Version: ${DEB_VER}
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Depends: libgtk-3-0t64 | libgtk-3-0, libwebkit2gtk-4.1-0
+          Maintainer: ion-lgb <maxssr6@163.com>
+          Description: Lightweight desktop ledger for server assemblers
+           BuildBook helps server assemblers record builds, auto-complete parts,
+           sync via WebDAV, archive settlement cycles, and export Excel reports.
+          CONTROL
+
+          dpkg-deb --build "${PKG_DIR}" "release-assets/BuildBook-${TAG}-linux-amd64.deb"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact_name }}
-          path: ${{ matrix.artifact_name }}
+          name: release-${{ matrix.platform }}
+          path: release-assets/*
 
   release:
     name: Publish GitHub Release
@@ -112,13 +244,40 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          path: dist
           merge-multiple: true
 
-      - name: Create GitHub Release
+      - name: Generate SHA256 checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS.txt
+
+      - name: Generate release notes
+        run: |
+          python3 .github/scripts/generate_release_notes.py \
+            --tag "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --output release_notes.md
+          cat release_notes.md
+
+      - name: Check prerelease flag
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
-          files: artifacts/*
+          name: BuildBook ${{ github.ref_name }}
+          body_path: release_notes.md
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          files: dist/*
