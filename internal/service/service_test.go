@@ -1,0 +1,399 @@
+package service
+
+import (
+	"path/filepath"
+	"testing"
+
+	"buildbook/internal/db"
+	"buildbook/internal/model"
+	"github.com/xuri/excelize/v2"
+)
+
+func setupTestServices(t *testing.T) (
+	*db.Store,
+	*OrderService,
+	*ArchiveService,
+	*DictService,
+	*TemplateService,
+	*ExportService,
+) {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	store, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	return store,
+		NewOrderService(store),
+		NewArchiveService(store),
+		NewDictService(store),
+		NewTemplateService(store),
+		NewExportService()
+}
+
+func TestOrderCRUDMultiDiskAndDictSeeding(t *testing.T) {
+	_, orders, _, dicts, _, _ := setupTestServices(t)
+
+	// Create order with 3 distinct disk models in one category.
+	created, err := orders.CreateOrder(model.SaveOrderReq{
+		OrderDate:   "2026-12-01",
+		Salesperson: "张三",
+		Customer:    "某科技",
+		MachineQty:  10,
+		UnitAmount:  30,
+		HardwareItems: []model.HardwareItemInput{
+			{Category: "CPU", ModelName: "8480+", Quantity: 2},
+			{Category: "主板", ModelName: "超微 X13DEI", Quantity: 1},
+			{Category: "内存", ModelName: "三星 64G", Quantity: 8},
+			{Category: "硬盘", ModelName: "三星 PM9A3 1T M.2", Quantity: 1},
+			{Category: "硬盘", ModelName: "英特尔 P5520 NVMe U.2", Quantity: 2},
+			{Category: "硬盘", ModelName: "希捷 16T 企业级 HDD", Quantity: 4},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder failed: %v", err)
+	}
+
+	if created.TotalAmount != 300 {
+		t.Fatalf("expected totalAmount=300, got %v", created.TotalAmount)
+	}
+	expectedDisk := "三星 PM9A3 1T M.2 / 英特尔 P5520 NVMe U.2 ×2 / 希捷 16T 企业级 HDD ×4"
+	if got := created.HardwareSummary["硬盘"]; got != expectedDisk {
+		t.Fatalf("unexpected disk summary:\nwant: %s\ngot:  %s", expectedDisk, got)
+	}
+	if got := created.HardwareSummary["主板"]; got != "超微 X13DEI" {
+		t.Fatalf("expected quantity 1 omitted, got %q", got)
+	}
+
+	// Verify autocomplete_dict seeded each disk model independently (not concatenated).
+	diskDict, err := dicts.ListDictItems(model.HardwareDictType("硬盘"))
+	if err != nil {
+		t.Fatalf("ListDictItems failed: %v", err)
+	}
+	if len(diskDict) != 3 {
+		t.Fatalf("expected 3 independent disk dict entries, got %d: %+v", len(diskDict), diskDict)
+	}
+
+	// Filter by hardware keyword "U.2".
+	filtered, err := orders.ListActiveOrders(model.OrderFilter{Keyword: "u.2"})
+	if err != nil {
+		t.Fatalf("ListActiveOrders filter failed: %v", err)
+	}
+	if len(filtered.Orders) != 1 || filtered.Summary.TotalMachines != 10 || filtered.Summary.TotalAmount != 300 {
+		t.Fatalf("unexpected filtered response: %+v", filtered)
+	}
+
+	// Duplicate order returns preset copy with ID=0.
+	dup, err := orders.DuplicateOrder(created.ID)
+	if err != nil {
+		t.Fatalf("DuplicateOrder failed: %v", err)
+	}
+	if dup.ID != 0 || len(dup.HardwareItems) != 6 {
+		t.Fatalf("unexpected duplicate preset: %+v", dup)
+	}
+
+	// Update order.
+	updated, err := orders.UpdateOrder(created.ID, model.SaveOrderReq{
+		OrderDate:   "2026-12-01",
+		Salesperson: "张三",
+		Customer:    "某科技",
+		MachineQty:  3,
+		UnitAmount:  30,
+		HardwareItems: []model.HardwareItemInput{
+			{Category: "CPU", ModelName: "8480+", Quantity: 2},
+			{Category: "硬盘", ModelName: "三星 PM9A3 1T M.2", Quantity: 1},
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpdateOrder failed: %v", err)
+	}
+	if updated.TotalAmount != 90 || len(updated.HardwareItems) != 2 {
+		t.Fatalf("unexpected updated order: %+v", updated)
+	}
+
+	// Delete order.
+	if err := orders.DeleteOrder(created.ID); err != nil {
+		t.Fatalf("DeleteOrder failed: %v", err)
+	}
+	afterDel, err := orders.ListActiveOrders(model.OrderFilter{})
+	if err != nil {
+		t.Fatalf("ListActiveOrders after delete failed: %v", err)
+	}
+	if len(afterDel.Orders) != 0 {
+		t.Fatalf("expected 0 active orders after delete, got %d", len(afterDel.Orders))
+	}
+}
+
+func TestArchiveAndUnarchiveWorkflow(t *testing.T) {
+	_, orders, archives, _, _, _ := setupTestServices(t)
+
+	_, err := orders.CreateOrder(model.SaveOrderReq{
+		OrderDate:   "2026-12-01",
+		Salesperson: "张三",
+		Customer:    "某科技",
+		MachineQty:  3,
+		UnitAmount:  30,
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder 1 failed: %v", err)
+	}
+	_, err = orders.CreateOrder(model.SaveOrderReq{
+		OrderDate:   "2026-12-15",
+		Salesperson: "李四",
+		Customer:    "某数据",
+		MachineQty:  1,
+		UnitAmount:  50,
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder 2 failed: %v", err)
+	}
+
+	suggested, err := archives.GetSuggestedArchiveName()
+	if err != nil {
+		t.Fatalf("GetSuggestedArchiveName failed: %v", err)
+	}
+	if suggested != "2026-12-01 至 2026-12-15 装机统计" {
+		t.Fatalf("unexpected suggested name: %q", suggested)
+	}
+
+	batch, err := archives.ArchiveActiveOrders("")
+	if err != nil {
+		t.Fatalf("ArchiveActiveOrders failed: %v", err)
+	}
+	if batch.OrderCount != 2 || batch.TotalMachines != 4 || batch.TotalAmount != 140 {
+		t.Fatalf("unexpected batch stats: %+v", batch)
+	}
+
+	activeAfter, err := orders.ListActiveOrders(model.OrderFilter{})
+	if err != nil {
+		t.Fatalf("ListActiveOrders failed: %v", err)
+	}
+	if len(activeAfter.Orders) != 0 {
+		t.Fatalf("expected active orders cleared after archive, got %d", len(activeAfter.Orders))
+	}
+
+	listResp, err := archives.ListArchives()
+	if err != nil {
+		t.Fatalf("ListArchives failed: %v", err)
+	}
+	if len(listResp.Archives) != 1 || listResp.Summary.TotalAmount != 140 {
+		t.Fatalf("unexpected archive list response: %+v", listResp)
+	}
+
+	detail, err := archives.GetArchiveOrders(batch.ID)
+	if err != nil {
+		t.Fatalf("GetArchiveOrders failed: %v", err)
+	}
+	if len(detail.Orders) != 2 || detail.Orders[0].OrderDate != "2026-12-01" {
+		t.Fatalf("unexpected archive detail orders: %+v", detail.Orders)
+	}
+
+	// Unarchive rollback.
+	if err := archives.UnarchiveBatch(batch.ID); err != nil {
+		t.Fatalf("UnarchiveBatch failed: %v", err)
+	}
+	activeRestored, err := orders.ListActiveOrders(model.OrderFilter{})
+	if err != nil {
+		t.Fatalf("ListActiveOrders after unarchive: %v", err)
+	}
+	if len(activeRestored.Orders) != 2 {
+		t.Fatalf("expected 2 orders back in active list, got %d", len(activeRestored.Orders))
+	}
+}
+
+func TestDictCorrectionMergeAndTemplateCRUD(t *testing.T) {
+	_, orders, _, dicts, templates, _ := setupTestServices(t)
+
+	// Seed "超微 X13DEI" twice and typo "超微 X13DE1" once.
+	for i := 0; i < 2; i++ {
+		_, err := orders.CreateOrder(model.SaveOrderReq{
+			OrderDate:   "2026-12-01",
+			Salesperson: "张三",
+			Customer:    "某科技",
+			MachineQty:  1,
+			UnitAmount:  30,
+			HardwareItems: []model.HardwareItemInput{
+				{Category: "主板", ModelName: "超微 X13DEI", Quantity: 1},
+			},
+		})
+		if err != nil {
+			t.Fatalf("CreateOrder %d: %v", i, err)
+		}
+	}
+	_, err := orders.CreateOrder(model.SaveOrderReq{
+		OrderDate:   "2026-12-02",
+		Salesperson: "张三",
+		Customer:    "某科技",
+		MachineQty:  1,
+		UnitAmount:  30,
+		HardwareItems: []model.HardwareItemInput{
+			{Category: "主板", ModelName: "超微 X13DE1", Quantity: 1},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder typo: %v", err)
+	}
+
+	mbItems, err := dicts.ListDictItems(model.HardwareDictType("主板"))
+	if err != nil || len(mbItems) != 2 {
+		t.Fatalf("expected 2 board dict items, got %v (err=%v)", mbItems, err)
+	}
+
+	var typoID int64
+	for _, it := range mbItems {
+		if it.Value == "超微 X13DE1" {
+			typoID = it.ID
+		}
+	}
+	if err := dicts.UpdateDictItem(typoID, "超微 X13DEI"); err != nil {
+		t.Fatalf("UpdateDictItem merge failed: %v", err)
+	}
+
+	mergedItems, err := dicts.ListDictItems(model.HardwareDictType("主板"))
+	if err != nil {
+		t.Fatalf("ListDictItems after merge: %v", err)
+	}
+	if len(mergedItems) != 1 || mergedItems[0].UseCount != 3 {
+		t.Fatalf("expected merged item with useCount=3, got %+v", mergedItems)
+	}
+
+	// Template CRUD.
+	tpl, err := templates.SaveTemplate(model.SaveTemplateReq{
+		Name:              "标准双路机型",
+		DefaultUnitAmount: 35,
+		Items: []model.HardwareItemInput{
+			{Category: "CPU", ModelName: "8480+", Quantity: 2},
+			{Category: "硬盘", ModelName: "三星 PM9A3 1T M.2", Quantity: 2},
+		},
+	})
+	if err != nil {
+		t.Fatalf("SaveTemplate failed: %v", err)
+	}
+	if _, err := templates.SaveTemplate(model.SaveTemplateReq{
+		Name: "标准双路机型",
+		Items: []model.HardwareItemInput{
+			{Category: "CPU", ModelName: "9654", Quantity: 2},
+		},
+	}); err == nil {
+		t.Fatalf("expected duplicate template name error")
+	}
+
+	tplList, err := templates.ListTemplates()
+	if err != nil || len(tplList) != 1 || tplList[0].ID != tpl.ID {
+		t.Fatalf("unexpected template list: %+v (err=%v)", tplList, err)
+	}
+	if err := templates.DeleteTemplate(tpl.ID); err != nil {
+		t.Fatalf("DeleteTemplate failed: %v", err)
+	}
+}
+
+func TestExportExcelReadBack(t *testing.T) {
+	_, ordersSvc, _, _, _, exportSvc := setupTestServices(t)
+
+	_, err := ordersSvc.CreateOrder(model.SaveOrderReq{
+		OrderDate:   "2026-12-01",
+		Salesperson: "张三",
+		Customer:    "某科技",
+		MachineQty:  3,
+		UnitAmount:  30,
+		HardwareItems: []model.HardwareItemInput{
+			{Category: "CPU", ModelName: "8480+", Quantity: 2},
+			{Category: "主板", ModelName: "超微 X13DEI", Quantity: 1},
+			{Category: "内存", ModelName: "三星 64G", Quantity: 8},
+			{Category: "硬盘", ModelName: "三星 1T M.2", Quantity: 1},
+			{Category: "硬盘", ModelName: "英特尔 U.2", Quantity: 2},
+			{Category: "硬盘", ModelName: "希捷 16T HDD", Quantity: 4},
+			{Category: "电源", ModelName: "2000W", Quantity: 2},
+			{Category: "机箱", ModelName: "4U 24盘", Quantity: 1},
+			{Category: "GPU", ModelName: "4090", Quantity: 2},
+			{Category: "网卡", ModelName: "X710-DA2", Quantity: 1},
+			{Category: "阵列卡", ModelName: "9560-16i", Quantity: 1},
+			{Category: "其他", ModelName: "导轨", Quantity: 1},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder 1 failed: %v", err)
+	}
+	_, err = ordersSvc.CreateOrder(model.SaveOrderReq{
+		OrderDate:   "2026-12-02",
+		Salesperson: "李四",
+		Customer:    "某数据",
+		MachineQty:  1,
+		UnitAmount:  50,
+		HardwareItems: []model.HardwareItemInput{
+			{Category: "CPU", ModelName: "9654", Quantity: 2},
+			{Category: "硬盘", ModelName: "致态 2T M.2", Quantity: 2},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder 2 failed: %v", err)
+	}
+
+	exportOrders, err := ordersSvc.ListActiveOrdersForExport(model.OrderFilter{})
+	if err != nil {
+		t.Fatalf("ListActiveOrdersForExport failed: %v", err)
+	}
+
+	outPath := filepath.Join(t.TempDir(), "report.xlsx")
+	title := "装机统计（2026-12-01 至 2026-12-02）"
+	if err := exportSvc.ExportOrdersToFile(title, exportOrders, outPath); err != nil {
+		t.Fatalf("ExportOrdersToFile failed: %v", err)
+	}
+
+	f, err := excelize.OpenFile(outPath)
+	if err != nil {
+		t.Fatalf("excelize.OpenFile failed: %v", err)
+	}
+	defer f.Close()
+
+	// Verify Sheet 1 title and exact 16 headers.
+	a1, _ := f.GetCellValue(sheetMain, "A1")
+	if a1 != title {
+		t.Fatalf("unexpected A1 title: %q", a1)
+	}
+
+	expectedHeaders := []string{
+		"日期", "业务", "客户",
+		"CPU", "主板", "内存", "硬盘", "电源", "机箱", "GPU", "网卡", "阵列卡", "其他",
+		"台数", "单台金额", "金额",
+	}
+	for i, want := range expectedHeaders {
+		cell, _ := excelize.CoordinatesToCellName(i+1, 2)
+		got, _ := f.GetCellValue(sheetMain, cell)
+		if got != want {
+			t.Fatalf("header %s: want %q, got %q", cell, want, got)
+		}
+	}
+
+	// Verify multi-disk cell G3.
+	g3, _ := f.GetCellValue(sheetMain, "G3")
+	wantG3 := "三星 1T M.2 / 英特尔 U.2 ×2 / 希捷 16T HDD ×4"
+	if g3 != wantG3 {
+		t.Fatalf("G3 disk string: want %q, got %q", wantG3, g3)
+	}
+
+	// Verify formulas on rows 3, 4 and total row 5.
+	p3Formula, _ := f.GetCellFormula(sheetMain, "P3")
+	if p3Formula != "N3*O3" {
+		t.Fatalf("expected P3 formula N3*O3, got %q", p3Formula)
+	}
+	a5, _ := f.GetCellValue(sheetMain, "A5")
+	n5Formula, _ := f.GetCellFormula(sheetMain, "N5")
+	p5Formula, _ := f.GetCellFormula(sheetMain, "P5")
+	if a5 != "合计" || n5Formula != "SUM(N3:N4)" || p5Formula != "SUM(P3:P4)" {
+		t.Fatalf("unexpected total row: A5=%q N5=%q P5=%q", a5, n5Formula, p5Formula)
+	}
+
+	// Verify Sheet 2 ("业务与客户汇总") exists and has expected blocks & SUM formulas.
+	salesTitle, _ := f.GetCellValue(sheetSummary, "A1")
+	custTitle, _ := f.GetCellValue(sheetSummary, "F1")
+	if salesTitle != "按业务员汇总" || custTitle != "按客户汇总" {
+		t.Fatalf("unexpected summary titles: %q / %q", salesTitle, custTitle)
+	}
+	salesSumFormula, _ := f.GetCellFormula(sheetSummary, "D5")
+	if salesSumFormula != "SUM(D3:D4)" {
+		t.Fatalf("expected summary D5 formula SUM(D3:D4), got %q", salesSumFormula)
+	}
+}

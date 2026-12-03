@@ -1,0 +1,201 @@
+package model
+
+import (
+	"fmt"
+	"math"
+	"strings"
+)
+
+// HardwareCategories defines the fixed 10 hardware categories in exact display & Excel column order.
+var HardwareCategories = []string{
+	"CPU",
+	"主板",
+	"内存",
+	"硬盘",
+	"电源",
+	"机箱",
+	"GPU",
+	"网卡",
+	"阵列卡",
+	"其他",
+}
+
+// DictTypeSalesperson and DictTypeCustomer identify non-hardware autocomplete dictionary types.
+const (
+	DictTypeSalesperson = "salesperson"
+	DictTypeCustomer    = "customer"
+)
+
+// HardwareDictType returns the dictionary type key for a given hardware category.
+func HardwareDictType(category string) string {
+	return "hw:" + category
+}
+
+// IsValidCategory reports whether category is one of the 10 supported hardware categories.
+func IsValidCategory(category string) bool {
+	for _, c := range HardwareCategories {
+		if c == category {
+			return true
+		}
+	}
+	return false
+}
+
+// RoundMoney rounds monetary values to 2 decimal places to avoid floating-point drift.
+func RoundMoney(v float64) float64 {
+	return math.Round(v*100) / 100
+}
+
+// FormatHardwareList joins hardware items with " / ", omitting "×1" when quantity <= 1.
+func FormatHardwareList(items []HardwareItemDTO) string {
+	if len(items) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(items))
+	for _, item := range items {
+		name := strings.TrimSpace(item.ModelName)
+		if name == "" {
+			continue
+		}
+		if item.Quantity > 1 {
+			parts = append(parts, fmt.Sprintf("%s ×%d", name, item.Quantity))
+		} else {
+			parts = append(parts, name)
+		}
+	}
+	return strings.Join(parts, " / ")
+}
+
+// BuildHardwareSummary maps each of the 10 hardware categories to its formatted " / " display string.
+func BuildHardwareSummary(items []HardwareItemDTO) map[string]string {
+	grouped := make(map[string][]HardwareItemDTO, len(HardwareCategories))
+	for _, item := range items {
+		grouped[item.Category] = append(grouped[item.Category], item)
+	}
+	summary := make(map[string]string, len(HardwareCategories))
+	for _, cat := range HardwareCategories {
+		summary[cat] = FormatHardwareList(grouped[cat])
+	}
+	return summary
+}
+
+// HardwareItemDTO represents a persisted hardware line item inside an assembly order.
+type HardwareItemDTO struct {
+	ID        int64  `json:"id"`
+	Category  string `json:"category"`
+	ModelName string `json:"modelName"`
+	Quantity  int    `json:"quantity"`
+	SortOrder int    `json:"sortOrder"`
+}
+
+// HardwareItemInput represents a hardware line item submitted from the UI or template.
+type HardwareItemInput struct {
+	Category  string `json:"category"`
+	ModelName string `json:"modelName"`
+	Quantity  int    `json:"quantity"`
+}
+
+// OrderDTO represents a full assembly order with its line items and per-category formatted summary.
+type OrderDTO struct {
+	ID              int64             `json:"id"`
+	ArchiveID       *int64            `json:"archiveId"`
+	OrderDate       string            `json:"orderDate"`
+	Salesperson     string            `json:"salesperson"`
+	Customer        string            `json:"customer"`
+	MachineQty      int               `json:"machineQty"`
+	UnitAmount      float64           `json:"unitAmount"`
+	TotalAmount     float64           `json:"totalAmount"`
+	HardwareItems   []HardwareItemDTO `json:"hardwareItems"`
+	HardwareSummary map[string]string `json:"hardwareSummary"`
+	CreatedAt       string            `json:"createdAt"`
+	UpdatedAt       string            `json:"updatedAt"`
+}
+
+// SaveOrderReq is the payload to create or update an assembly order.
+type SaveOrderReq struct {
+	OrderDate     string              `json:"orderDate"`
+	Salesperson   string              `json:"salesperson"`
+	Customer      string              `json:"customer"`
+	MachineQty    int                 `json:"machineQty"`
+	UnitAmount    float64             `json:"unitAmount"`
+	HardwareItems []HardwareItemInput `json:"hardwareItems"`
+}
+
+// OrderFilter defines optional filters when querying active assembly orders.
+type OrderFilter struct {
+	Keyword     string `json:"keyword"`
+	Salesperson string `json:"salesperson"`
+	Customer    string `json:"customer"`
+	StartDate   string `json:"startDate"`
+	EndDate     string `json:"endDate"`
+}
+
+// SummaryDTO holds aggregate totals for orders or archives.
+type SummaryDTO struct {
+	OrderCount    int     `json:"orderCount"`
+	TotalMachines int     `json:"totalMachines"`
+	TotalAmount   float64 `json:"totalAmount"`
+}
+
+// OrderListResponse wraps active orders and their live summary for Wails bindings.
+type OrderListResponse struct {
+	Orders  []OrderDTO `json:"orders"`
+	Summary SummaryDTO `json:"summary"`
+}
+
+// ArchiveDTO represents a manually archived settlement batch.
+type ArchiveDTO struct {
+	ID            int64   `json:"id"`
+	Name          string  `json:"name"`
+	StartDate     string  `json:"startDate"`
+	EndDate       string  `json:"endDate"`
+	OrderCount    int     `json:"orderCount"`
+	TotalMachines int     `json:"totalMachines"`
+	TotalAmount   float64 `json:"totalAmount"`
+	ArchivedAt    string  `json:"archivedAt"`
+}
+
+// ArchiveListResponse wraps all archive batches and cumulative historical totals.
+type ArchiveListResponse struct {
+	Archives []ArchiveDTO `json:"archives"`
+	Summary  SummaryDTO   `json:"summary"`
+}
+
+// ArchiveDetailResponse wraps an archive batch and all its contained orders.
+type ArchiveDetailResponse struct {
+	Archive ArchiveDTO `json:"archive"`
+	Orders  []OrderDTO `json:"orders"`
+}
+
+// ArchiveExportResponse reports the result of archiving and exporting to Excel.
+type ArchiveExportResponse struct {
+	Archive   ArchiveDTO `json:"archive"`
+	FilePath  string     `json:"filePath"`
+	Cancelled bool       `json:"cancelled"`
+}
+
+// DictItemDTO represents a single entry in the autocomplete dictionary.
+type DictItemDTO struct {
+	ID         int64  `json:"id"`
+	DictType   string `json:"dictType"`
+	Value      string `json:"value"`
+	UseCount   int    `json:"useCount"`
+	LastUsedAt string `json:"lastUsedAt"`
+}
+
+// TemplateDTO represents a saved server configuration template.
+type TemplateDTO struct {
+	ID                int64               `json:"id"`
+	Name              string              `json:"name"`
+	Items             []HardwareItemInput `json:"items"`
+	DefaultUnitAmount float64             `json:"defaultUnitAmount"`
+	CreatedAt         string              `json:"createdAt"`
+}
+
+// SaveTemplateReq is the payload to create or update a configuration template.
+type SaveTemplateReq struct {
+	ID                int64               `json:"id"`
+	Name              string              `json:"name"`
+	Items             []HardwareItemInput `json:"items"`
+	DefaultUnitAmount float64             `json:"defaultUnitAmount"`
+}

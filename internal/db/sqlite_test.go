@@ -1,0 +1,114 @@
+package db
+
+import (
+	"database/sql"
+	"os"
+	"path/filepath"
+	"testing"
+
+	_ "modernc.org/sqlite"
+)
+
+func TestOpenSchemaBackupAndRestore(t *testing.T) {
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "buildbook.db")
+
+	store, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer store.Close()
+
+	// Verify WAL mode and foreign_keys enabled + cascade delete behavior.
+	err = store.WithWrite(func(tx *sql.Tx) error {
+		res, err := tx.Exec(
+			`INSERT INTO assembly_orders (order_date, salesperson, customer, machine_qty, unit_amount, total_amount)
+			 VALUES ('2026-12-01', '张三', '某科技', 2, 30, 60)`,
+		)
+		if err != nil {
+			return err
+		}
+		orderID, _ := res.LastInsertId()
+		_, err = tx.Exec(
+			`INSERT INTO order_hardware_items (order_id, category, model_name, quantity, sort_order)
+			 VALUES (?, 'CPU', '8480+', 2, 0)`,
+			orderID,
+		)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("seed initial order failed: %v", err)
+	}
+
+	// Backup to a file (and overwrite an existing file to test atomic rename).
+	backupPath := filepath.Join(tmpDir, "backup.db")
+	if err := os.WriteFile(backupPath, []byte("stale"), 0o644); err != nil {
+		t.Fatalf("write stale file: %v", err)
+	}
+	if err := store.BackupTo(backupPath); err != nil {
+		t.Fatalf("BackupTo failed: %v", err)
+	}
+
+	// Reject backing up onto active database path.
+	if err := store.BackupTo(dbPath); err == nil {
+		t.Fatalf("expected error when backing up onto active db path")
+	}
+
+	// Delete the order and confirm cascade deleted hardware items.
+	err = store.WithWrite(func(tx *sql.Tx) error {
+		_, err := tx.Exec(`DELETE FROM assembly_orders`)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("delete order failed: %v", err)
+	}
+
+	var hwCount int
+	if err := store.WithRead(func(conn *sql.DB) error {
+		return conn.QueryRow(`SELECT COUNT(*) FROM order_hardware_items`).Scan(&hwCount)
+	}); err != nil {
+		t.Fatalf("count hardware items: %v", err)
+	}
+	if hwCount != 0 {
+		t.Fatalf("expected cascade delete to remove hardware items, got %d", hwCount)
+	}
+
+	// Reject corrupt backup file without breaking active store.
+	corruptPath := filepath.Join(tmpDir, "corrupt.db")
+	if err := os.WriteFile(corruptPath, []byte("not a sqlite file"), 0o644); err != nil {
+		t.Fatalf("write corrupt file: %v", err)
+	}
+	if err := store.RestoreFrom(corruptPath); err == nil {
+		t.Fatalf("expected error restoring corrupt file")
+	}
+
+	// Reject SQLite database missing BuildBook schema.
+	wrongDBPath := filepath.Join(tmpDir, "wrong.db")
+	wrongConn, err := sql.Open("sqlite", wrongDBPath)
+	if err != nil {
+		t.Fatalf("open wrong db: %v", err)
+	}
+	_, _ = wrongConn.Exec(`CREATE TABLE other_table (id INTEGER PRIMARY KEY);`)
+	_ = wrongConn.Close()
+	if err := store.RestoreFrom(wrongDBPath); err == nil {
+		t.Fatalf("expected error restoring sqlite file without BuildBook tables")
+	}
+
+	// Restore valid backup and verify data returns.
+	if err := store.RestoreFrom(backupPath); err != nil {
+		t.Fatalf("RestoreFrom valid backup failed: %v", err)
+	}
+
+	var restoredOrders, restoredHW int
+	if err := store.WithRead(func(conn *sql.DB) error {
+		if err := conn.QueryRow(`SELECT COUNT(*) FROM assembly_orders`).Scan(&restoredOrders); err != nil {
+			return err
+		}
+		return conn.QueryRow(`SELECT COUNT(*) FROM order_hardware_items`).Scan(&restoredHW)
+	}); err != nil {
+		t.Fatalf("verify restored counts: %v", err)
+	}
+	if restoredOrders != 1 || restoredHW != 1 {
+		t.Fatalf("expected 1 order and 1 hardware item after restore, got orders=%d hw=%d", restoredOrders, restoredHW)
+	}
+}
