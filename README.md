@@ -4,6 +4,7 @@
 
 **面向服务器装配师的轻量级跨平台装机统计与提成记账桌面工具**
 
+[![Website](https://img.shields.io/badge/官网与下载-BuildBook%20Site-1d4ed8)](https://ion-lgb.github.io/buildbook/)
 [![Release](https://img.shields.io/github/v/release/ion-lgb/buildbook?display_name=tag&sort=semver)](https://github.com/ion-lgb/buildbook/releases)
 [![CI](https://github.com/ion-lgb/buildbook/actions/workflows/ci.yml/badge.svg)](https://github.com/ion-lgb/buildbook/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -82,7 +83,7 @@
 
 ### 下载预编译安装包
 
-前往 [GitHub Releases](https://github.com/ion-lgb/buildbook/releases) 下载对应平台产物（每次推送 `v*` 标签自动编译发布并附带 `SHA256SUMS.txt` 与中文更新日志）：
+前往 [**BuildBook 官方网站下载页**](https://ion-lgb.github.io/buildbook/#download)（自动识别当前系统）或 [GitHub Releases](https://github.com/ion-lgb/buildbook/releases) 下载对应平台产物（每次推送 `v*` 标签自动编译发布并附带 `SHA256SUMS.txt` 与中文更新日志）：
 - **macOS (Apple Silicon & Intel 通用)**：`BuildBook-v*-macOS-universal.dmg`（推荐，拖入「应用程序」）或 `BuildBook-v*-macOS-universal.zip`
 - **Windows (64位)**：`BuildBook-v*-windows-amd64-setup.exe`（NSIS 安装向导，默认简体中文）或 `BuildBook-v*-windows-amd64-portable.zip`（绿色免安装）
 - **Linux (64位)**：`BuildBook-v*-linux-amd64.deb`（Debian/Ubuntu 一键安装）或 `BuildBook-v*-linux-amd64.tar.gz`（需系统已安装 `gtk3` 与 `webkit2gtk-4.1`）

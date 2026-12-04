@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BuildBook 装机簿 — 服务器装机统计与提成记账桌面软件</title>
+  <meta
+    name="description"
+    content="BuildBook（装机簿）是面向服务器装配师的轻量级跨平台装机统计与提成记账桌面工具，基于 Wails v2、纯 Go SQLite 与 Vue 3 构建，安装包约 15 MB，支持拼音联想、多盘混配、双表 Excel 导出与 WebDAV 云同步。"
+  />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="BuildBook 装机簿 — 服务器装机统计与提成记账桌面软件" />
+  <meta
+    property="og:description"
+    content="极简 16 列装机工作台、拼音首字母联想、多型号硬盘混配、手动周期归档与双表 Excel 报表，免费开源跨平台。"
+  />
+  <meta property="og:image" content="./assets/appicon.png" />
+  <link rel="icon" type="image/png" href="./assets/appicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('buildbook_site_theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.setAttribute('data-theme', saved);
+        } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Site Header -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand-link" aria-label="BuildBook 装机簿首页">
+        <img src="./assets/appicon.png" alt="BuildBook 图标" class="brand-icon" width="32" height="32" />
+        <span class="brand-name-group">
+          <span class="brand-title">BuildBook</span>
+          <span class="brand-sub">装机簿</span>
+        </span>
+      </a>
+
+      <nav class="main-nav" aria-label="主导航">
+        <a href="#preview" class="nav-link">交互体验</a>
+        <a href="#features" class="nav-link">核心能力</a>
+        <a href="#workflow" class="nav-link">工作流</a>
+        <a href="#download" class="nav-link">下载安装</a>
+        <a href="#faq" class="nav-link">常见问题</a>
+      </nav>
+
+      <div class="header-actions">
+        <button
+          id="theme-toggle"
+          type="button"
+          class="icon-btn"
+          aria-label="切换浅色或深色模式"
+          title="切换浅色 / 深色模式"
+        >
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        </button>
+
+        <a
+          href="https://github.com/ion-lgb/buildbook"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="icon-btn"
+          aria-label="GitHub 仓库"
+          title="查看 GitHub 源码"
+        >
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
+          </svg>
+        </a>
+
+        <a href="#download" class="btn btn-primary btn-sm">下载安装</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-inner">
+          <div class="hero-meta-line" id="hero-meta-line">
+            <span class="hero-meta-tag" id="hero-version-tag">RELEASE v1.1.0</span>
+            <span class="hero-meta-sep">/</span>
+            <span>MACOS · WINDOWS · LINUX</span>
+            <span class="hero-meta-sep">/</span>
+            <span class="tabular">~15 MB 单文件本地库</span>
+            <span class="hero-meta-sep">/</span>
+            <span>MIT 开源</span>
+          </div>
+
+          <h1 class="hero-title">服务器装机统计与对账，一簿搞定。</h1>
+
+          <p class="hero-subtitle">
+            专为服务器装配师打造的轻量级桌面台账工具。告别冗长型号重复手打与繁琐 Excel
+            整理：内置拼音首字母硬件联想、多盘混配自动拼接、按实际结算周期手动归档，以及含真实公式的双表对账报表与 WebDAV 多端同步。
+          </p>
+
+          <div class="hero-cta-row">
+            <a
+              id="hero-download-btn"
+              href="https://github.com/ion-lgb/buildbook/releases/download/v1.1.0/BuildBook-v1.1.0-windows-amd64-setup.exe"
+              class="btn btn-primary"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span id="hero-download-label">下载 BuildBook (Windows)</span>
+            </a>
+
+            <a href="#download" class="btn btn-secondary">全部平台安装包</a>
+
+            <a
+              href="https://github.com/ion-lgb/buildbook"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-ghost"
+            >
+              GitHub 仓库 →
+            </a>
+          </div>
+
+          <div class="hero-download-meta" id="hero-download-meta">
+            <span class="tabular" id="hero-asset-summary">v1.1.0 · BuildBook-v1.1.0-windows-amd64-setup.exe · 9.31 MB</span>
+            <span>·</span>
+            <a href="#download">查看全部 6 个平台包与 SHA-256 校验</a>
+          </div>
+        </div>
+
+        <div class="spec-strip" aria-label="核心规格摘要">
+          <div class="spec-cell">
+            <div class="spec-label">标准台账结构</div>
+            <div class="spec-value tabular">16 列极简字段</div>
+            <div class="spec-sub">工作台与导出 Excel 严格一致</div>
+          </div>
+          <div class="spec-cell">
+            <div class="spec-label">本地数据引擎</div>
+            <div class="spec-value">纯 Go SQLite</div>
+            <div class="spec-sub">零 CGO 依赖 · WAL 单文件存储</div>
+          </div>
+          <div class="spec-cell">
+            <div class="spec-label">桌面封装体积</div>
+            <div class="spec-value tabular">约 6.2 – 15.2 MB</div>
+            <div class="spec-sub">Wails v2 原生系统 WebView</div>
+          </div>
+          <div class="spec-cell">
+            <div class="spec-label">云端防冲突同步</div>
+            <div class="spec-value">WebDAV + SHA-256</div>
+            <div class="spec-sub">拉取前自动生成本地快照备份</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive Product Showcase -->
+    <section id="preview" class="section-tight">
+      <div class="container">
+        <div class="preview-tabs-bar">
+          <div id="preview-tabs" class="preview-tabs" role="tablist" aria-label="软件交互体验视图">
+            <button
+              id="tab-btn-workbench"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              class="preview-tab-btn is-active"
+              data-tab="workbench"
+            >
+              当前统计工作台
+            </button>
+            <button
+              id="tab-btn-pinyin"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              class="preview-tab-btn"
+              data-tab="pinyin"
+            >
+              拼音联想与多盘混配
+            </button>
+            <button
+              id="tab-btn-report"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              class="preview-tab-btn"
+              data-tab="report"
+            >
+              财务群报与双表 Excel
+            </button>
+          </div>
+          <div class="preview-hint">下方为真实交互演示：可直接搜索筛选、切换隐藏空列、输入拼音缩写或混配硬盘</div>
+        </div>
+
+        <div class="app-window">
+          <div class="window-titlebar">
+            <div class="window-dots" aria-hidden="true">
+              <span class="window-dot window-dot-red"></span>
+              <span class="window-dot window-dot-amber"></span>
+              <span class="window-dot window-dot-green"></span>
+            </div>
+            <div class="window-title-text">BuildBook — buildbook.db (WAL)</div>
+            <div class="window-status-text">● 本地毫秒响应 · 离线可用</div>
+          </div>
+
+          <div class="window-body">
+            <!-- Simulated App Sidebar -->
+            <aside class="window-sidebar" aria-label="软件侧边栏导航">
+              <div>
+                <div class="win-brand">
+                  <img src="./assets/appicon.png" alt="" width="26" height="26" />
+                  <div>
+                    <div class="win-brand-title">BuildBook</div>
+                    <div class="win-brand-sub">服务器装机簿</div>
+                  </div>
+                </div>
+                <div class="win-nav">
+                  <button type="button" class="win-nav-item is-active" data-win-nav="workbench">
+                    <span>当前统计</span>
+                    <span class="win-badge tabular" id="win-active-count">6</span>
+                  </button>
+                  <button type="button" class="win-nav-item" data-win-nav="pinyin">
+                    <span>录入联想引擎</span>
+                  </button>
+                  <button type="button" class="win-nav-item" data-win-nav="report">
+                    <span>结算与报表</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="win-webdav-box">
+                <div class="win-webdav-head">
+                  <span>WebDAV 云同步</span>
+                  <span>自动</span>
+                </div>
+                <div class="win-webdav-sub">SHA-256 校验 · 坚果云 / NAS</div>
+              </div>
+            </aside>
+
+            <!-- Simulated App Main View -->
+            <div class="window-main">
+              <!-- Tab 1: Current Orders Workbench -->
+              <div id="panel-workbench" class="tab-panel is-active" role="tabpanel">
+                <div class="wb-top">
+                  <div class="wb-metrics">
+                    <div class="wb-metric-card">
+                      <div class="wb-metric-label">当前总单数</div>
+                      <div class="wb-metric-val tabular" id="demo-stat-orders">6 单</div>
+                    </div>
+                    <div class="wb-metric-card">
+                      <div class="wb-metric-label">当前总台数</div>
+                      <div class="wb-metric-val tabular" id="demo-stat-machines">18 台</div>
+                    </div>
+                    <div class="wb-metric-card is-money">
+                      <div class="wb-metric-label">当前总金额</div>
+                      <div class="wb-metric-val tabular" id="demo-stat-amount">¥ 3,240</div>
+                    </div>
+                  </div>
+
+                  <div class="wb-actions">
+                    <button type="button" class="wb-btn wb-btn-emerald" id="demo-goto-report">财务汇报</button>
+                    <button type="button" class="wb-btn wb-btn-amber" id="demo-archive-hint">归档并导出 Excel</button>
+                  </div>
+                </div>
+
+                <div class="wb-toolbar">
+                  <div class="wb-search-wrap">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="11" cy="11" r="8" />
+                      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                    <input
+                      id="demo-search"
+                      type="text"
+                      class="wb-input"
+                      placeholder="搜索业务、客户或硬件（如 4090 / 超微 / P5520）..."
+                      aria-label="筛选演示装机单"
+                    />
+                  </div>
+
+                  <div class="wb-chip-group" id="demo-sales-chips" aria-label="按业务员快捷筛选">
+                    <button type="button" class="wb-chip is-active" data-sales="">全部业务</button>
+                    <button type="button" class="wb-chip" data-sales="张明">张明</button>
+                    <button type="button" class="wb-chip" data-sales="陈伟">陈伟</button>
+                    <button type="button" class="wb-chip" data-sales="林峰">林峰</button>
+                  </div>
+
+                  <button type="button" id="demo-hide-empty" class="wb-toggle-btn" aria-pressed="false">
+                    隐藏空列
+                  </button>
+                </div>
+
+                <div class="ledger-scroll">
+                  <table class="ledger-table" aria-label="16列服务器装机统计演示表格">
+                    <thead id="demo-table-head"></thead>
+                    <tbody id="demo-table-body"></tbody>
+                  </table>
+                </div>
+
+                <div class="ledger-footer-note">
+                  <span>严格 16 列规格：日期 | 业务 | 客户 | 10 类硬件 | 台数 | 单台金额 | 金额</span>
+                  <span>点击任意行末「复制配置」可一键生成工作群核对清单</span>
+                </div>
+              </div>
+
+              <!-- Tab 2: Pinyin Autocomplete & Multi-Drive Composer -->
+              <div id="panel-pinyin" class="tab-panel" role="tabpanel">
+                <div class="playground-grid">
+                  <div class="pg-panel">
+                    <h3 class="pg-title">类 Excel 智能词库联想（中文拼音首字母 + 多关键词）</h3>
+                    <p class="pg-sub">输入拼音缩写或片段（按 ↑ / ↓ 选择，Enter 填入），按匹配度与历史使用频次自动排序：</p>
+
+                    <div class="wb-chip-group" id="pinyin-quick-chips">
+                      <button type="button" class="wb-chip" data-query="cw">cw (超微)</button>
+                      <button type="button" class="wb-chip" data-query="sx 1t">sx 1t (三星 1T)</button>
+                      <button type="button" class="wb-chip" data-query="ytl u.2">ytl u.2</button>
+                      <button type="button" class="wb-chip" data-query="4090">4090</button>
+                      <button type="button" class="wb-chip" data-query="zm">zm (张明)</button>
+                    </div>
+
+                    <input
+                      id="pinyin-input"
+                      type="text"
+                      class="pg-input"
+                      value="cw"
+                      placeholder="试试输入 cw、sx 1t、ytl u.2 或 4090..."
+                      aria-label="拼音联想测试输入框"
+                    />
+
+                    <div id="pinyin-suggestions" class="pg-suggestions" role="listbox" aria-label="联想候选词条"></div>
+                  </div>
+
+                  <div class="pg-panel">
+                    <h3 class="pg-title">多型号硬件混配组合器（重点解决多硬盘装机）</h3>
+                    <p class="pg-sub">每个硬件类目支持自由增行与独立数量；数量为 1 自动省略 <code>×1</code>，各型号独立入库不污染联想：</p>
+
+                    <div id="drive-composer" class="drive-rows"></div>
+
+                    <div>
+                      <button type="button" id="drive-add-btn" class="wb-btn">+ 添加一行硬盘型号</button>
+                    </div>
+
+                    <div class="drive-output-box">
+                      <div class="drive-output-label">展示与导出 Excel 自动拼接结果：</div>
+                      <div class="drive-output-value" id="drive-combined-output"></div>
+                    </div>
+
+                    <div class="drive-output-box">
+                      <div class="drive-output-label">独立沉淀至本地词库（互不污染）：</div>
+                      <div class="drive-output-value" id="drive-dict-output"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Tab 3: Finance Report & Dual-Sheet Excel -->
+              <div id="panel-report" class="tab-panel" role="tabpanel">
+                <div class="report-excel-grid">
+                  <div class="pg-panel">
+                    <div class="wb-top">
+                      <h3 class="pg-title">一键财务汇报文本</h3>
+                      <button type="button" id="copy-finance-report" class="wb-btn wb-btn-emerald">复制汇报</button>
+                    </div>
+                    <p class="pg-sub">自动按业务员统计总台数、含 GPU 机型台数及结算金额，与财务对账模板完全一致：</p>
+                    <pre id="finance-report-pre" class="report-pre"></pre>
+                  </div>
+
+                  <div class="pg-panel">
+                    <div class="wb-top">
+                      <h3 class="pg-title">双工作表 Excel 导出预览（excelize/v2）</h3>
+                      <div class="excel-sheet-tabs" id="excel-sheet-tabs">
+                        <button type="button" class="excel-sheet-tab is-active" data-sheet="sheet1">Sheet 1：装机统计</button>
+                        <button type="button" class="excel-sheet-tab" data-sheet="sheet2">Sheet 2：业务与客户汇总</button>
+                      </div>
+                    </div>
+                    <p class="pg-sub" id="excel-sheet-desc">含合并大表头、冻结首两行、单行实时公式 =N*O 及末行 =SUM(...) 合计公式</p>
+
+                    <div class="excel-table-wrap">
+                      <table class="excel-table" id="excel-preview-table" aria-label="导出 Excel 报表结构预览"></table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Capabilities -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker">Core Architecture</div>
+          <h2 class="section-title">围绕真实服务器装配现场打磨的 6 项核心能力</h2>
+          <p class="section-desc">不堆砌无关功能，从硬件型号输入、多盘混配记录到周期归档和跨设备同步，每一步都减少重复劳动。</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div>
+              <div class="feature-num">01 / WORKBENCH &amp; LEDGER</div>
+              <h3 class="feature-title">16 列极简工作台，所见即所导</h3>
+              <p class="feature-desc">
+                桌面表格与导出 Excel 保持完全相同的 16 列顺序。直接录入台数与单台提成/金额，自动计算总额，支持双击编辑、表头排序、一键隐藏全空硬件列与单行配置复制。
+              </p>
+            </div>
+            <div class="specimen" aria-label="16 列字段示例">
+              <div class="col-strip">
+                <span class="col-pill">日期</span>
+                <span class="col-pill">业务</span>
+                <span class="col-pill">客户</span>
+                <span class="col-pill">CPU</span>
+                <span class="col-pill">主板</span>
+                <span class="col-pill">内存</span>
+                <span class="col-pill">硬盘</span>
+                <span class="col-pill">电源</span>
+                <span class="col-pill">机箱</span>
+                <span class="col-pill">GPU</span>
+                <span class="col-pill">网卡</span>
+                <span class="col-pill">阵列卡</span>
+                <span class="col-pill">其他</span>
+                <span class="col-pill is-calc">台数</span>
+                <span class="col-pill is-calc">单台金额</span>
+                <span class="col-pill is-calc">金额 = N×O</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <div>
+              <div class="feature-num">02 / PINYIN AUTOCOMPLETE</div>
+              <h3 class="feature-title">类 Excel 离线拼音检索与高频词库</h3>
+              <p class="feature-desc">
+                每次保存自动将业务员、客户及 10 类硬件沉淀进本地词库并累计频次。支持中文拼音首字母、全拼及空格多关键词组合检索，纯键盘 <code>↑/↓/Enter/Tab</code> 秒级录入。
+              </p>
+            </div>
+            <div class="specimen">
+              <div class="specimen-kv">
+                <div class="specimen-line">
+                  <span class="specimen-code">cw</span>
+                  <span class="specimen-ok">→ 超微 X13DAI-T (频次 42)</span>
+                </div>
+                <div class="specimen-line">
+                  <span class="specimen-code">ytl u.2</span>
+                  <span class="specimen-ok">→ 英特尔 P5520 7.68T NVMe U.2</span>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <div>
+              <div class="feature-num">03 / MULTI-DRIVE COMPOSER</div>
+              <h3 class="feature-title">多型号硬件自由组合，词库零污染</h3>
+              <p class="feature-desc">
+                同一台服务器常混配系统盘、高速缓存盘与大容量存储盘。点击 <code>+</code> 动态增行填写各型号数量，各条独立写入词库不产生脏串，展示导出时优雅拼接。
+              </p>
+            </div>
+            <div class="specimen">
+              <div class="specimen-kv">
+                <div class="specimen-line">
+                  <span class="mono">PM9A3 1T M.2 ×1 + P5520 U.2 ×2 + 16T HDD ×4</span>
+                </div>
+                <div class="specimen-line">
+                  <span class="specimen-ok">导出：三星 PM9A3 1T M.2 / 英特尔 P5520 U.2 ×2 / 希捷 16T HDD ×4</span>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <div>
+              <div class="feature-num">04 / CYCLE ARCHIVE &amp; EXCEL</div>
+              <h3 class="feature-title">按实际结算周期手动归档与双表导出</h3>
+              <p class="feature-desc">
+                不被自然月僵化切割，什么时候对账结款，什么时候手动归档。导出成功自动在 <code>backups/</code> 生成一致性快照并封存批次，支持跨归档全局检索、重命名与多批合并导出。
+              </p>
+            </div>
+            <div class="specimen">
+              <div class="specimen-kv">
+                <div class="specimen-line">
+                  <span class="specimen-code">Sheet 1 · 装机统计</span>
+                  <span class="specimen-ok">含 =N3*O3 与 =SUM(P3:P18)</span>
+                </div>
+                <div class="specimen-line">
+                  <span class="specimen-code">Sheet 2 · 业务与客户汇总</span>
+                  <span class="specimen-ok">自动双维度对账合计</span>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <div>
+              <div class="feature-num">05 / FINANCE &amp; TEMPLATES</div>
+              <h3 class="feature-title">一键财务汇报、配置模板与词库纠错</h3>
+              <p class="feature-desc">
+                自动识别含 GPU 的高性能机型台数并按业务员生成群发汇报文本；常用标准机型可存为模板一键导入；修正错别字词条时自动合并频次并可选同步订正历史单据。
+              </p>
+            </div>
+            <div class="specimen">
+              <div class="specimen-kv">
+                <div class="specimen-line">
+                  <span>张明：7台（2台GPU） · 陈伟：6台（4台GPU）</span>
+                  <span class="specimen-ok">共计 18台</span>
+                </div>
+                <div class="specimen-line">
+                  <span>全局快捷键新建 / 保存并再录一单 / 金额快捷档位</span>
+                  <span class="specimen-code">⌘/Ctrl + N</span>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="feature-card">
+            <div>
+              <div class="feature-num">06 / WEBDAV CLOUD SYNC</div>
+              <h3 class="feature-title">WebDAV 多设备云同步，防冲突更安心</h3>
+              <p class="feature-desc">
+                支持坚果云、Nextcloud、Alist 与群晖 NAS 同步单文件 <code>buildbook.db</code>。凭据保存在本地 <code>webdav.json</code> 互不覆盖；上传前比对远端 SHA-256，拉取前校验完整性并自动本地快照备份。
+              </p>
+            </div>
+            <div class="specimen">
+              <div class="specimen-kv">
+                <div class="specimen-line">
+                  <span class="specimen-code">上传前</span>
+                  <span>比对云端 SHA-256 · 冲突弹窗提醒</span>
+                </div>
+                <div class="specimen-line">
+                  <span class="specimen-code">拉取前</span>
+                  <span class="specimen-ok">校验 SQLite + VACUUM INTO 本地备份</span>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4-Step Workflow -->
+    <section id="workflow" class="section workflow-section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker">End-to-End Workflow</div>
+          <h2 class="section-title">从现场装机到财务结款的 4 步日常闭环</h2>
+        </div>
+
+        <div class="workflow-grid">
+          <div class="workflow-step">
+            <div class="workflow-step-num">STEP 01</div>
+            <h3 class="workflow-step-title">极速录单</h3>
+            <p class="workflow-step-desc">按 <code>⌘/Ctrl + N</code> 或导入配置模板，用拼音首字母调出硬件型号，自由增行填写多盘数量，点击「保存并再录一单」连录多单。</p>
+          </div>
+          <div class="workflow-step">
+            <div class="workflow-step-num">STEP 02</div>
+            <h3 class="workflow-step-title">群内核对</h3>
+            <p class="workflow-step-desc">装完机点击表格操作栏「复制配置」，直接贴到微信/钉钉工作群核对配件清单；支持复制整单快速修改派生。</p>
+          </div>
+          <div class="workflow-step">
+            <div class="workflow-step-num">STEP 03</div>
+            <h3 class="workflow-step-title">周期对账归档</h3>
+            <p class="workflow-step-desc">结算日一键生成财务汇报文本，并点击「归档并导出 Excel」输出含公式的双工作表，同时生成快照封存历史批次。</p>
+          </div>
+          <div class="workflow-step">
+            <div class="workflow-step-num">STEP 04</div>
+            <h3 class="workflow-step-title">备份与跨机同步</h3>
+            <p class="workflow-step-desc">工厂台式机与外出笔记本通过 WebDAV 自动或手动同步 <code>buildbook.db</code>，配合本地 <code>VACUUM INTO</code> 快照可随时回滚恢复。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Multi-Platform Download Center -->
+    <section id="download" class="section">
+      <div class="container">
+        <div class="download-header-bar">
+          <div>
+            <div class="section-kicker">Download Center</div>
+            <h2 class="section-title">下载 BuildBook 桌面客户端</h2>
+            <p class="section-desc">所有安装包均由 GitHub Actions 自动编译直出，随附完整 SHA-256 校验值。</p>
+          </div>
+
+          <div class="release-pill-row">
+            <span class="release-version-tag" id="download-version-badge">v1.1.0 · 最新正式版</span>
+            <span class="release-date-text tabular" id="download-release-date">发布于 2026-12-03</span>
+            <a
+              id="download-release-link"
+              href="https://github.com/ion-lgb/buildbook/releases/tag/v1.1.0"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-secondary btn-sm"
+            >
+              查看更新日志
+            </a>
+          </div>
+        </div>
+
+        <div id="platform-cards" class="download-grid">
+          <!-- macOS -->
+          <article class="platform-card" data-os="macos" id="card-macos">
+            <div>
+              <div class="platform-head">
+                <div class="platform-title-wrap">
+                  <div class="platform-icon-box" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="2" y="4" width="20" height="14" rx="2" />
+                      <line x1="8" y1="21" x2="16" y2="21" />
+                      <line x1="12" y1="18" x2="12" y2="21" />
+                    </svg>
+                  </div>
+                  <div>
+                    <h3 class="platform-name">macOS</h3>
+                    <div class="platform-arch">Apple Silicon (M1–M4) &amp; Intel 通用</div>
+                  </div>
+                </div>
+                <span class="rec-badge">当前系统推荐</span>
+              </div>
+
+              <div class="platform-actions" style="margin-top: 16px;">
+                <a
+                  id="dl-macos-dmg"
+                  href="https://github.com/ion-lgb/buildbook/releases/download/v1.1.0/BuildBook-v1.1.0-macOS-universal.dmg"
+                  class="dl-primary-btn"
+                >
+                  <span>下载 DMG 磁盘镜像（推荐）</span>
+                  <span class="dl-size" id="size-macos-dmg">15.23 MB</span>
+                </a>
+                <a
+                  id="dl-macos-zip"
+                  href="https://github.com/ion-lgb/buildbook/releases/download/v1.1.0/BuildBook-v1.1.0-macOS-universal.zip"
+                  class="dl-secondary-btn"
+                >
+                  <span>下载 Universal ZIP 压缩包</span>
+                  <span class="dl-size" id="size-macos-zip">13.85 MB</span>
+                </a>
+              </div>
+            </div>
+
+            <div class="platform-note">
+              打开 DMG 后将 <strong>BuildBook.app</strong> 拖入「应用程序」。首次启动如遇「无法验证开发者 / 已损坏」提示，在终端执行
+              <code>xattr -cr /Applications/BuildBook.app</code> 即可正常打开。
+            </div>
+          </article>
+
+          <!-- Windows -->
+          <article class="platform-card" data-os="windows" id="card-windows">
+            <div>
+              <div class="platform-head">
+                <div class="platform-title-wrap">
+                  <div class="platform-icon-box" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="3" y="3" width="8" height="8" rx="1" />
+                      <rect x="13" y="3" width="8" height="8" rx="1" />
+                      <rect x="3" y="13" width="8" height="8" rx="1" />
+                      <rect x="13" y="13" width="8" height="8" rx="1" />
+                    </svg>
+                  </div>
+                  <div>
+                    <h3 class="platform-name">Windows</h3>
+                    <div class="platform-arch">Windows 10 / 11 (64 位 x86_64)</div>
+                  </div>
+                </div>
+                <span class="rec-badge">当前系统推荐</span>
+              </div>
+
+              <div class="platform-actions" style="margin-top: 16px;">
+                <a
+                  id="dl-windows-exe"
+                  href="https://github.com/ion-lgb/buildbook/releases/download/v1.1.0/BuildBook-v1.1.0-windows-amd64-setup.exe"
+                  class="dl-primary-btn"
+                >
+                  <span>下载中文安装向导 (.exe)</span>
+                  <span class="dl-size" id="size-windows-exe">9.31 MB</span>
+                </a>
+                <a
+                  id="dl-windows-zip"
+                  href="https://github.com/ion-lgb/buildbook/releases/download/v1.1.0/BuildBook-v1.1.0-windows-amd64-portable.zip"
+                  class="dl-secondary-btn"
+                >
+                  <span>下载绿色免安装版 (.zip)</span>
+                  <span class="dl-size" id="size-windows-zip">7.69 MB</span>
+                </a>
+              </div>
+            </div>
+
+            <div class="platform-note">
+              内置简体中文 NSIS 安装向导，基于系统自带 Edge WebView2 运行。如遇 SmartScreen 蓝色提示，请点击「更多信息 → 仍要运行」并核对下方 SHA-256。
+            </div>
+          </article>
+
+          <!-- Linux -->
+          <article class="platform-card" data-os="linux" id="card-linux">
+            <div>
+              <div class="platform-head">
+                <div class="platform-title-wrap">
+                  <div class="platform-icon-box" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="4 17 10 11 4 5" />
+                      <line x1="12" y1="19" x2="20" y2="19" />
+                    </svg>
+                  </div>
+                  <div>
+                    <h3 class="platform-name">Linux</h3>
+                    <div class="platform-arch">amd64 (.deb / .tar.gz)</div>
+                  </div>
+                </div>
+                <span class="rec-badge">当前系统推荐</span>
+              </div>
+
+              <div class="platform-actions" style="margin-top: 16px;">
+                <a
+                  id="dl-linux-deb"
+                  href="https://github.com/ion-lgb/buildbook/releases/download/v1.1.0/BuildBook-v1.1.0-linux-amd64.deb"
+                  class="dl-primary-btn"
+                >
+                  <span>下载 Debian / Ubuntu (.deb)</span>
+                  <span class="dl-size" id="size-linux-deb">6.21 MB</span>
+                </a>
+                <a
+                  id="dl-linux-tar"
+                  href="https://github.com/ion-lgb/buildbook/releases/download/v1.1.0/BuildBook-v1.1.0-linux-amd64.tar.gz"
+                  class="dl-secondary-btn"
+                >
+                  <span>下载通用二进制压缩包 (.tar.gz)</span>
+                  <span class="dl-size" id="size-linux-tar">7.21 MB</span>
+                </a>
+              </div>
+            </div>
+
+            <div class="platform-note">
+              Debian / Ubuntu 可执行 <code>sudo apt install ./BuildBook-*.deb</code> 自动安装桌面图标与 <code>gtk3</code> / <code>webkit2gtk-4.1</code> 运行时依赖。
+            </div>
+          </article>
+        </div>
+
+        <!-- SHA-256 Verification & Local Data Paths -->
+        <div class="verify-storage-grid">
+          <div class="panel-card">
+            <div class="panel-head">
+              <h3 class="panel-title">安装包 SHA-256 完整性校验</h3>
+              <a
+                id="dl-sha256-file"
+                href="https://github.com/ion-lgb/buildbook/releases/download/v1.1.0/SHA256SUMS.txt"
+                class="btn btn-secondary btn-sm"
+              >
+                下载 SHA256SUMS.txt
+              </a>
+            </div>
+
+            <div id="sha256-list" class="sha-list"></div>
+
+            <div class="cmd-tabs" id="verify-cmd-tabs" role="tablist" aria-label="校验命令平台切换">
+              <button type="button" class="cmd-tab is-active" data-cmd-os="macos">macOS</button>
+              <button type="button" class="cmd-tab" data-cmd-os="windows">Windows (PowerShell)</button>
+              <button type="button" class="cmd-tab" data-cmd-os="linux">Linux</button>
+            </div>
+
+            <div class="cmd-box">
+              <code id="verify-cmd-text">shasum -a 256 ~/Downloads/BuildBook-v1.1.0-macOS-universal.dmg</code>
+              <button type="button" id="verify-cmd-copy" class="ledger-copy-btn">复制命令</button>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-head">
+              <h3 class="panel-title">本地数据库默认存储位置</h3>
+            </div>
+            <table class="storage-table" aria-label="各操作系统本地 SQLite 数据路径">
+              <thead>
+                <tr>
+                  <th>平台</th>
+                  <th>默认数据库文件 (WAL 模式)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>macOS</strong></td>
+                  <td><code>~/Library/<wbr>Application Support/<wbr>BuildBook/<wbr>buildbook.db</code></td>
+                </tr>
+                <tr>
+                  <td><strong>Windows</strong></td>
+                  <td><code>%APPDATA%\<wbr>BuildBook\<wbr>buildbook.db</code></td>
+                </tr>
+                <tr>
+                  <td><strong>Linux</strong></td>
+                  <td><code>~/.local/<wbr>share/<wbr>BuildBook/<wbr>buildbook.db</code></td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="pg-sub" style="margin-top: 12px;">
+              软件内「词库与备份」页支持一键打开数据目录、使用 <code>VACUUM INTO</code> 生成一致性备份文件并随时校验恢复；WebDAV 账号密码单独存储在同级 <code>webdav.json</code> 中。
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ Section -->
+    <section id="faq" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker">FAQ</div>
+          <h2 class="section-title">常见问题解答</h2>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary class="faq-summary">
+              <span>1. 软件离线能用吗？换电脑或重装系统时数据怎么迁移？</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </summary>
+            <div class="faq-body">
+              完全离线可用。全部装机单、历史归档批次、硬件联想词库与配置模板均保存在单个 SQLite 文件 <code>buildbook.db</code> 中。换机时既可以在「词库与备份」导出完整一致性备份文件并在新机器一键恢复，也可以直接配置 WebDAV（如坚果云、Nextcloud、Alist、群晖 NAS）将数据库同步到新电脑。
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-summary">
+              <span>2. macOS 首次打开提示「无法打开，因为无法验证开发者」或「已损坏」怎么办？</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </summary>
+            <div class="faq-body">
+              开源版本目前尚未购买 Apple Developer 年度企业签名证书，macOS 会默认对从网络下载的未公证应用加上隔离属性。将 <code>BuildBook.app</code> 拖入「应用程序」文件夹后，在终端执行一次：<code>xattr -cr /Applications/BuildBook.app</code>（或在「系统设置 → 隐私与安全性」底部点击「仍要打开」）即可正常使用。
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-summary">
+              <span>3. Windows 弹出 SmartScreen「Windows 已保护你的电脑」安全提示正常吗？</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </summary>
+            <div class="faq-body">
+              正常。这是因为安装包由 GitHub Actions 开源工作流直接编译，未绑定付费 EV 代码签名证书。所有二进制均可公开追溯源码与构建日志，建议下载后通过上方校验命令比对 <code>SHA256SUMS.txt</code>，确认哈希完全一致后点击弹窗中的「更多信息 → 仍要运行」。
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-summary">
+              <span>4. 多台电脑同时用 WebDAV 同步会互相覆盖装机数据吗？</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </summary>
+            <div class="faq-body">
+              不会静默覆盖。BuildBook 在每次上传前都会先比对云端文件的 SHA-256 指纹：若检测到云端已被另一台设备更新，会立即弹出冲突提示框让您选择取消、先拉取云端或确认覆盖；此外在拉取云端覆盖本地之前，程序会自动验证 SQLite 文件完整性并在 <code>backups/</code> 生成快照备份。
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary class="faq-summary">
+              <span>5. 可以自己从源码审查或编译吗？</span>
+              <svg class="faq-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </summary>
+            <div class="faq-body">
+              可以。本项目基于 MIT 协议完整开源，纯 Go SQLite 驱动无需配置繁琐的 CGO/GCC 环境。本地准备好 Go 1.26+、Node.js 20+ 与 Wails CLI v2 后，克隆仓库运行 <code>wails build</code>（Linux 请附带 <code>-tags webkit2_41</code>）即可在 <code>build/bin/</code> 生成原生安装包。
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="./assets/appicon.png" alt="BuildBook 图标" width="26" height="26" />
+        <div>
+          <strong>BuildBook 装机簿</strong> · 基于 Wails v2 · Go · Pure-Go SQLite · Vue 3 · excelize 构建
+        </div>
+      </div>
+
+      <div class="footer-links">
+        <a href="https://github.com/ion-lgb/buildbook" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+        <a href="https://github.com/ion-lgb/buildbook/releases" target="_blank" rel="noopener noreferrer">全部 Release</a>
+        <a href="https://github.com/ion-lgb/buildbook/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">更新日志</a>
+        <a href="https://github.com/ion-lgb/buildbook/issues" target="_blank" rel="noopener noreferrer">反馈问题</a>
+        <a href="https://github.com/ion-lgb/buildbook/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT 协议</a>
+        <span>© 2026 ion-lgb</span>
+      </div>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
