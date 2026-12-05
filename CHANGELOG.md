@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-05
+
+### Added
+- Excel `.xlsx` import with header/alias detection, multi-item hardware splitting, date/amount validation preview (`ExcelImportModal`), automatic pre-import backups, and direct import into active orders or a new historical archive batch.
+- Partial archiving & batch workbench actions (`ArchiveDialog`, `CurrentOrdersView`): checkbox multi-select, cutoff-date partial archiving (`ArchiveSelectedAndExportExcel`), selected-only Excel export, selected finance report, and batch delete.
+- Historical order reuse (`ArchivesView` → `CurrentOrdersView`): one-click "复用为新单" from archive detail tables and cross-archive search results into the order drawer.
+- Smart configuration text paste parser (`textParser.ts` + `OrderDrawer`): automatically recognizes WeChat/DingTalk/BuildBook order text, splits multi-item hardware with quantities, optionally normalizes against dictionary entries, and fills the form in one click.
+- Official BuildBook product website & GitHub Pages download center (`docs/`, `.github/workflows/pages.yml`).
+
+## [1.1.0] - 2026-12-04
+
 ### Added
 - Initial full implementation of **BuildBook（装机簿）** desktop application based on Wails v2, Go, pure-Go SQLite (`modernc.org/sqlite`), Vue 3, TypeScript, Tailwind CSS, and `excelize/v2`.
 - 16-column assembly order workbench (`日期 | 业务 | 客户 | CPU | 主板 | 内存 | 硬盘 | 电源 | 机箱 | GPU | 网卡 | 阵列卡 | 其他 | 台数 | 单台金额 | 金额`) with real-time total calculation (`台数 × 单台金额`) and one-click order duplication.
