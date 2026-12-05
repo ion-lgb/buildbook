@@ -523,3 +523,122 @@ func TestArchiveRenameSearchMultiAndStatsAndDictSync(t *testing.T) {
 		t.Fatalf("unexpected activeStats: %+v", activeStats)
 	}
 }
+
+func TestPartialArchiveBatchDeleteAndHistoricalDuplicate(t *testing.T) {
+	_, orderSvc, archiveSvc, _, _, _ := setupTestServices(t)
+
+	o1, err := orderSvc.CreateOrder(model.SaveOrderReq{
+		OrderDate:   "2026-12-01",
+		Salesperson: "张三",
+		Customer:    "甲公司",
+		MachineQty:  2,
+		UnitAmount:  30,
+		HardwareItems: []model.HardwareItemInput{
+			{Category: "CPU", ModelName: "4314", Quantity: 2},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder 1: %v", err)
+	}
+	o2, err := orderSvc.CreateOrder(model.SaveOrderReq{
+		OrderDate:   "2026-12-05",
+		Salesperson: "李四",
+		Customer:    "乙公司",
+		MachineQty:  3,
+		UnitAmount:  50,
+		HardwareItems: []model.HardwareItemInput{
+			{Category: "GPU", ModelName: "RTX 4090", Quantity: 2},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder 2: %v", err)
+	}
+	o3, err := orderSvc.CreateOrder(model.SaveOrderReq{
+		OrderDate:   "2026-12-10",
+		Salesperson: "王五",
+		Customer:    "丙公司",
+		MachineQty:  4,
+		UnitAmount:  40,
+		HardwareItems: []model.HardwareItemInput{
+			{Category: "CPU", ModelName: "8480+", Quantity: 2},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder 3: %v", err)
+	}
+
+	// Suggested name for selected subset
+	suggested, err := archiveSvc.GetSuggestedArchiveNameForOrders([]int64{o1.ID, o2.ID})
+	if err != nil {
+		t.Fatalf("GetSuggestedArchiveNameForOrders: %v", err)
+	}
+	if suggested != "2026-12-01 至 2026-12-05 装机统计" {
+		t.Fatalf("unexpected suggested partial name: %q", suggested)
+	}
+
+	// Export subset check
+	exportSubset, err := orderSvc.ListActiveOrdersByIDsForExport([]int64{o2.ID, o1.ID})
+	if err != nil {
+		t.Fatalf("ListActiveOrdersByIDsForExport: %v", err)
+	}
+	if len(exportSubset) != 2 || exportSubset[0].ID != o1.ID || exportSubset[1].ID != o2.ID {
+		t.Fatalf("expected chronological subset [o1, o2], got %+v", exportSubset)
+	}
+
+	// Partial archive of o1 and o2, leaving o3 active
+	batch, err := archiveSvc.ArchiveSelectedOrders("上半月结算", []int64{o1.ID, o2.ID})
+	if err != nil {
+		t.Fatalf("ArchiveSelectedOrders: %v", err)
+	}
+	if batch.OrderCount != 2 || batch.TotalMachines != 5 || batch.TotalAmount != 210 {
+		t.Fatalf("unexpected partial archive summary: %+v", batch)
+	}
+	if batch.StartDate != "2026-12-01" || batch.EndDate != "2026-12-05" {
+		t.Fatalf("unexpected partial archive date span: %+v", batch)
+	}
+
+	activeAfter, err := orderSvc.ListActiveOrders(model.OrderFilter{})
+	if err != nil {
+		t.Fatalf("ListActiveOrders after partial archive: %v", err)
+	}
+	if len(activeAfter.Orders) != 1 || activeAfter.Orders[0].ID != o3.ID {
+		t.Fatalf("expected only o3 active, got %+v", activeAfter.Orders)
+	}
+
+	// Historical order duplicate (reuse archived o2)
+	dup, err := orderSvc.DuplicateOrder(o2.ID)
+	if err != nil {
+		t.Fatalf("DuplicateOrder archived: %v", err)
+	}
+	if dup.ID != 0 || dup.ArchiveID != nil || dup.Salesperson != "李四" || len(dup.HardwareItems) != 1 {
+		t.Fatalf("unexpected duplicate of archived order: %+v", dup)
+	}
+
+	// Unarchive batch returns o1 & o2 alongside o3
+	if err := archiveSvc.UnarchiveBatch(batch.ID); err != nil {
+		t.Fatalf("UnarchiveBatch: %v", err)
+	}
+	activeRestored, err := orderSvc.ListActiveOrders(model.OrderFilter{})
+	if err != nil {
+		t.Fatalf("ListActiveOrders after unarchive: %v", err)
+	}
+	if len(activeRestored.Orders) != 3 {
+		t.Fatalf("expected 3 active orders after unarchive, got %d", len(activeRestored.Orders))
+	}
+
+	// Batch delete o1 and o3
+	deletedCount, err := orderSvc.DeleteOrdersBatch([]int64{o1.ID, o3.ID})
+	if err != nil {
+		t.Fatalf("DeleteOrdersBatch: %v", err)
+	}
+	if deletedCount != 2 {
+		t.Fatalf("expected 2 deleted, got %d", deletedCount)
+	}
+	activeFinal, err := orderSvc.ListActiveOrders(model.OrderFilter{})
+	if err != nil {
+		t.Fatalf("ListActiveOrders after batch delete: %v", err)
+	}
+	if len(activeFinal.Orders) != 1 || activeFinal.Orders[0].ID != o2.ID {
+		t.Fatalf("expected only o2 remaining, got %+v", activeFinal.Orders)
+	}
+}

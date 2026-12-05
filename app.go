@@ -25,6 +25,7 @@ type App struct {
 	dictService     *service.DictService
 	templateService *service.TemplateService
 	exportService   *service.ExportService
+	importService   *service.ImportService
 	statsService    *service.StatsService
 	webdavService   *service.WebDAVService
 	initErr         error
@@ -54,6 +55,7 @@ func (a *App) startup(ctx context.Context) {
 	a.dictService = service.NewDictService(store)
 	a.templateService = service.NewTemplateService(store)
 	a.exportService = service.NewExportService()
+	a.importService = service.NewImportService(store)
 	a.statsService = service.NewStatsService(store)
 	a.webdavService = service.NewWebDAVService(store)
 }
@@ -106,6 +108,14 @@ func (a *App) DeleteOrder(id int64) error {
 		return err
 	}
 	return a.orderService.DeleteOrder(id)
+}
+
+// DeleteOrdersBatch deletes multiple active assembly orders by ID.
+func (a *App) DeleteOrdersBatch(orderIDs []int64) (int, error) {
+	if err := a.ensureReady(); err != nil {
+		return 0, err
+	}
+	return a.orderService.DeleteOrdersBatch(orderIDs)
 }
 
 // DuplicateOrder returns a preset copy of an order with today's date for quick editing.
@@ -386,6 +396,120 @@ func (a *App) ArchiveAndExportExcel(name string) (model.ArchiveExportResponse, e
 		Archive:  archive,
 		FilePath: savePath,
 	}, nil
+}
+
+// ArchiveSelectedAndExportExcel exports and archives only the selected active orders (or all active orders when orderIDs is empty).
+func (a *App) ArchiveSelectedAndExportExcel(name string, orderIDs []int64) (model.ArchiveExportResponse, error) {
+	if err := a.ensureReady(); err != nil {
+		return model.ArchiveExportResponse{}, err
+	}
+	if len(orderIDs) == 0 {
+		return a.ArchiveAndExportExcel(name)
+	}
+
+	orders, err := a.orderService.ListActiveOrdersByIDsForExport(orderIDs)
+	if err != nil {
+		return model.ArchiveExportResponse{}, err
+	}
+
+	archiveName := strings.TrimSpace(name)
+	if archiveName == "" {
+		archiveName = fmt.Sprintf("%s 至 %s 装机统计", orders[0].OrderDate, orders[len(orders)-1].OrderDate)
+	}
+	defaultName := sanitizeFileName(archiveName) + ".xlsx"
+
+	savePath, err := wailsRuntime.SaveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+		Title:           "部分归档并导出 Excel",
+		DefaultFilename: defaultName,
+		Filters: []wailsRuntime.FileFilter{
+			{DisplayName: "Excel 工作簿 (*.xlsx)", Pattern: "*.xlsx"},
+		},
+	})
+	if err != nil {
+		return model.ArchiveExportResponse{}, fmt.Errorf("打开保存对话框失败: %w", err)
+	}
+	if savePath == "" {
+		return model.ArchiveExportResponse{Cancelled: true}, nil
+	}
+	savePath = ensureXLSXExt(savePath)
+
+	if err := a.exportService.ExportOrdersToFile(archiveName, orders, savePath); err != nil {
+		return model.ArchiveExportResponse{}, err
+	}
+
+	_, _ = a.store.AutoBackup("before-archive", 15)
+
+	archive, err := a.archiveService.ArchiveSelectedOrders(archiveName, orderIDs)
+	if err != nil {
+		return model.ArchiveExportResponse{}, err
+	}
+	return model.ArchiveExportResponse{
+		Archive:  archive,
+		FilePath: savePath,
+	}, nil
+}
+
+// ExportSelectedActiveToExcel prompts for a save path and exports only the selected active orders without archiving.
+func (a *App) ExportSelectedActiveToExcel(orderIDs []int64) (string, error) {
+	if err := a.ensureReady(); err != nil {
+		return "", err
+	}
+	orders, err := a.orderService.ListActiveOrdersByIDsForExport(orderIDs)
+	if err != nil {
+		return "", err
+	}
+
+	title := fmt.Sprintf("装机统计（%s 至 %s，共 %d 单）", orders[0].OrderDate, orders[len(orders)-1].OrderDate, len(orders))
+	defaultName := sanitizeFileName(title) + ".xlsx"
+
+	savePath, err := wailsRuntime.SaveFileDialog(a.ctx, wailsRuntime.SaveDialogOptions{
+		Title:           "导出已选装机单 Excel",
+		DefaultFilename: defaultName,
+		Filters: []wailsRuntime.FileFilter{
+			{DisplayName: "Excel 工作簿 (*.xlsx)", Pattern: "*.xlsx"},
+		},
+	})
+	if err != nil {
+		return "", fmt.Errorf("打开保存对话框失败: %w", err)
+	}
+	if savePath == "" {
+		return "", nil
+	}
+	savePath = ensureXLSXExt(savePath)
+
+	if err := a.exportService.ExportOrdersToFile(title, orders, savePath); err != nil {
+		return "", err
+	}
+	return savePath, nil
+}
+
+// PickAndPreviewExcelImport prompts for an .xlsx file and returns parsed preview rows.
+func (a *App) PickAndPreviewExcelImport() (model.ExcelImportPreviewDTO, error) {
+	if err := a.ensureReady(); err != nil {
+		return model.ExcelImportPreviewDTO{}, err
+	}
+	openPath, err := wailsRuntime.OpenFileDialog(a.ctx, wailsRuntime.OpenDialogOptions{
+		Title: "选择要导入的 Excel 装机统计 (.xlsx)",
+		Filters: []wailsRuntime.FileFilter{
+			{DisplayName: "Excel 工作簿 (*.xlsx)", Pattern: "*.xlsx"},
+		},
+	})
+	if err != nil {
+		return model.ExcelImportPreviewDTO{}, fmt.Errorf("打开文件选择框失败: %w", err)
+	}
+	if openPath == "" {
+		return model.ExcelImportPreviewDTO{Cancelled: true}, nil
+	}
+	return a.importService.PreviewExcelFile(openPath)
+}
+
+// CommitExcelImport creates an automatic backup and imports validated Excel rows into BuildBook.
+func (a *App) CommitExcelImport(req model.ExcelImportReq) (model.ExcelImportResultDTO, error) {
+	if err := a.ensureReady(); err != nil {
+		return model.ExcelImportResultDTO{}, err
+	}
+	_, _ = a.store.AutoBackup("before-import", 15)
+	return a.importService.CommitExcelImport(req)
 }
 
 // ExportMultipleArchivesToExcel merges selected archive batches into one Excel workbook.

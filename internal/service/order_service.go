@@ -48,6 +48,119 @@ func (s *OrderService) ListActiveOrdersForExport(filter model.OrderFilter) ([]mo
 	return orders, err
 }
 
+func dedupePositiveIDs(ids []int64) []int64 {
+	seen := make(map[int64]bool, len(ids))
+	result := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			result = append(result, id)
+		}
+	}
+	return result
+}
+
+func buildIDInClause(ids []int64) (string, []interface{}) {
+	placeholders := make([]string, len(ids))
+	args := make([]interface{}, len(ids))
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	return strings.Join(placeholders, ","), args
+}
+
+// ListActiveOrdersByIDsForExport queries specific unarchived orders in chronological order for partial export/archive.
+func (s *OrderService) ListActiveOrdersByIDsForExport(orderIDs []int64) ([]model.OrderDTO, error) {
+	uniqueIDs := dedupePositiveIDs(orderIDs)
+	if len(uniqueIDs) == 0 {
+		return nil, fmt.Errorf("请至少选择一条装机单")
+	}
+
+	orders := make([]model.OrderDTO, 0, len(uniqueIDs))
+	err := s.store.WithRead(func(conn *sql.DB) error {
+		inClause, args := buildIDInClause(uniqueIDs)
+		query := fmt.Sprintf(
+			`SELECT o.id, o.archive_id, o.order_date, o.salesperson, o.customer,
+			        o.machine_qty, o.unit_amount, o.total_amount, o.created_at, o.updated_at
+			 FROM assembly_orders o
+			 WHERE o.archive_id IS NULL AND o.id IN (%s)
+			 ORDER BY o.order_date ASC, o.id ASC`,
+			inClause,
+		)
+		rows, err := conn.Query(query, args...)
+		if err != nil {
+			return fmt.Errorf("query selected active orders: %w", err)
+		}
+		defer rows.Close()
+
+		foundIDs := make([]int64, 0, len(uniqueIDs))
+		for rows.Next() {
+			var o model.OrderDTO
+			var arch sql.NullInt64
+			if err := rows.Scan(
+				&o.ID, &arch, &o.OrderDate, &o.Salesperson, &o.Customer,
+				&o.MachineQty, &o.UnitAmount, &o.TotalAmount, &o.CreatedAt, &o.UpdatedAt,
+			); err != nil {
+				return fmt.Errorf("scan selected order: %w", err)
+			}
+			if arch.Valid {
+				val := arch.Int64
+				o.ArchiveID = &val
+			}
+			o.HardwareItems = make([]model.HardwareItemDTO, 0)
+			orders = append(orders, o)
+			foundIDs = append(foundIDs, o.ID)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("iterate selected orders: %w", err)
+		}
+		if len(orders) == 0 {
+			return fmt.Errorf("选中的装机单不存在或已归档")
+		}
+
+		itemsMap, err := loadHardwareItemsMap(conn, foundIDs)
+		if err != nil {
+			return err
+		}
+		for i := range orders {
+			if items, ok := itemsMap[orders[i].ID]; ok {
+				orders[i].HardwareItems = items
+			}
+			orders[i].HardwareSummary = model.BuildHardwareSummary(orders[i].HardwareItems)
+		}
+		return nil
+	})
+	return orders, err
+}
+
+// DeleteOrdersBatch deletes multiple active (unarchived) orders by ID and cascades hardware items.
+func (s *OrderService) DeleteOrdersBatch(orderIDs []int64) (int, error) {
+	uniqueIDs := dedupePositiveIDs(orderIDs)
+	if len(uniqueIDs) == 0 {
+		return 0, fmt.Errorf("请至少选择一条装机单")
+	}
+
+	var deleted int
+	err := s.store.WithWrite(func(tx *sql.Tx) error {
+		inClause, args := buildIDInClause(uniqueIDs)
+		res, execErr := tx.Exec(
+			fmt.Sprintf(`DELETE FROM assembly_orders WHERE archive_id IS NULL AND id IN (%s)`, inClause),
+			args...,
+		)
+		if execErr != nil {
+			return fmt.Errorf("batch delete assembly orders: %w", execErr)
+		}
+		affected, _ := res.RowsAffected()
+		if affected == 0 {
+			return fmt.Errorf("选中的装机单不存在或已归档")
+		}
+		deleted = int(affected)
+		return nil
+	})
+	return deleted, err
+}
+
 // CreateOrder inserts a new assembly order, its hardware items, and seeds autocomplete_dict in one transaction.
 func (s *OrderService) CreateOrder(req model.SaveOrderReq) (model.OrderDTO, error) {
 	cleaned, items, err := validateAndNormalizeOrder(req)

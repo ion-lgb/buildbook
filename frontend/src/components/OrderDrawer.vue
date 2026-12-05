@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { BookmarkPlus, X } from 'lucide-vue-next'
+import { BookmarkPlus, ClipboardPaste, Sparkles, X } from 'lucide-vue-next'
 import { CreateOrder, SaveTemplate, UpdateOrder } from '../../wailsjs/go/main/App'
 import { model } from '../../wailsjs/go/models'
 import { useDictStore } from '../composables/useDictStore'
@@ -11,6 +11,7 @@ import {
   hardwareDictType,
   todayString,
 } from '../utils/format'
+import { parseOrderConfigText } from '../utils/textParser'
 import HardwareGroupInput, { type HardwareRowItem } from './HardwareGroupInput.vue'
 import SmartCombobox from './SmartCombobox.vue'
 
@@ -63,6 +64,101 @@ const amountPresets = ref<number[]>(loadPresets())
 const editingPresets = ref(false)
 const newPresetInput = ref<number | null>(null)
 
+const showTextParser = ref(false)
+const rawPasteText = ref('')
+const matchDictOnParse = ref(true)
+const replaceHardwareOnParse = ref(false)
+
+const parsedPreview = computed(() =>
+  parseOrderConfigText(rawPasteText.value, {
+    dictMap: dictStore.state.dictMap,
+    matchDict: matchDictOnParse.value,
+  })
+)
+
+const hasParsedContent = computed(() => {
+  const p = parsedPreview.value
+  return Boolean(
+    p.orderDate ||
+      p.salesperson ||
+      p.customer ||
+      p.machineQty !== undefined ||
+      p.unitAmount !== undefined ||
+      p.hardwareItems.length > 0
+  )
+})
+
+async function pasteFromClipboard() {
+  try {
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      const text = await navigator.clipboard.readText()
+      if (text) {
+        rawPasteText.value = text
+        return
+      }
+      toast.info('剪贴板为空')
+      return
+    }
+    toast.info('请直接在下方文本框中使用 ⌘/Ctrl+V 粘贴')
+  } catch {
+    toast.info('请直接在下方文本框中使用 ⌘/Ctrl+V 粘贴')
+  }
+}
+
+function applyParsedConfig() {
+  const p = parsedPreview.value
+  if (!hasParsedContent.value) {
+    toast.info('未识别到可填入的字段或硬件配置')
+    return
+  }
+
+  if (p.orderDate) form.orderDate = p.orderDate
+  if (p.salesperson) form.salesperson = p.salesperson
+  if (p.customer) form.customer = p.customer
+  if (p.machineQty !== undefined) form.machineQty = p.machineQty
+  if (p.unitAmount !== undefined) form.unitAmount = p.unitAmount
+
+  if (p.hardwareItems.length > 0) {
+    const baseGroups: Record<string, HardwareRowItem[]> = replaceHardwareOnParse.value
+      ? createEmptyGroups()
+      : Object.fromEntries(
+          HARDWARE_CATEGORIES.map((cat) => [
+            cat,
+            (form.groups[cat] || []).filter((r) => r.modelName.trim().length > 0),
+          ])
+        )
+
+    for (const item of p.hardwareItems) {
+      if (!baseGroups[item.category]) baseGroups[item.category] = []
+      baseGroups[item.category].push({
+        modelName: item.modelName,
+        quantity: item.quantity >= 1 ? item.quantity : 1,
+      })
+    }
+
+    for (const cat of HARDWARE_CATEGORIES) {
+      if (!baseGroups[cat] || baseGroups[cat].length === 0) {
+        baseGroups[cat] = [{ modelName: '', quantity: 1 }]
+      }
+    }
+    form.groups = baseGroups
+  }
+
+  showTextParser.value = false
+  toast.success(`已填入识别结果（${p.hardwareItems.length} 项硬件）`)
+}
+
+function appendUnmatchedToOther() {
+  const lines = parsedPreview.value.unmatchedLines
+  if (lines.length === 0) return
+  const existing = (form.groups['其他'] || []).filter((r) => r.modelName.trim().length > 0)
+  for (const line of lines) {
+    existing.push({ modelName: line, quantity: 1 })
+  }
+  form.groups['其他'] = existing
+  toast.success(`已将 ${lines.length} 条未识别内容追加到「其他」`)
+}
+
 function savePresets(list: number[]) {
   const sorted = Array.from(new Set(list.filter((n) => Number.isFinite(n) && n > 0))).sort(
     (a, b) => a - b
@@ -112,6 +208,8 @@ function hydrateFromOrder(order: model.OrderDTO | null, mode: DrawerMode) {
   selectedTemplateId.value = ''
   showSaveTemplateBox.value = false
   newTemplateName.value = ''
+  showTextParser.value = false
+  rawPasteText.value = ''
 
   if (!order) {
     form.id = 0
@@ -343,6 +441,19 @@ function onFormKeydown(e: KeyboardEvent) {
             </span>
           </div>
           <div class="flex items-center gap-2">
+            <button
+              type="button"
+              class="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition"
+              :class="
+                showTextParser
+                  ? 'border-indigo-400 bg-indigo-50 text-indigo-700 dark:border-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+              "
+              @click="showTextParser = !showTextParser"
+            >
+              <Sparkles class="h-3.5 w-3.5 text-indigo-500" />
+              粘贴文本识别
+            </button>
             <select
               v-model="selectedTemplateId"
               class="h-8 max-w-[180px] rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
@@ -365,6 +476,129 @@ function onFormKeydown(e: KeyboardEvent) {
 
         <!-- Scrollable Body -->
         <div class="flex-1 overflow-y-auto px-5 py-4">
+          <!-- Collapsible Smart Text Parser Panel -->
+          <div
+            v-if="showTextParser"
+            class="mb-4 rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 dark:border-indigo-900/60 dark:bg-indigo-950/30"
+          >
+            <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 text-xs font-semibold text-indigo-900 dark:text-indigo-200">
+                <Sparkles class="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                粘贴微信/钉钉配置单自动识别填表
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 rounded border border-indigo-300 bg-white px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-slate-800 dark:text-indigo-300"
+                  @click="pasteFromClipboard"
+                >
+                  <ClipboardPaste class="h-3 w-3" />
+                  从剪贴板粘贴
+                </button>
+                <button
+                  v-if="rawPasteText"
+                  type="button"
+                  class="rounded px-2 py-1 text-[11px] text-slate-500 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:bg-slate-800"
+                  @click="rawPasteText = ''"
+                >
+                  清空
+                </button>
+              </div>
+            </div>
+
+            <textarea
+              v-model="rawPasteText"
+              rows="4"
+              placeholder="示例：&#10;业务：张三 ｜ 客户：某科技&#10;1. CPU：8480+ *2&#10;2. 内存：三星 64G DDR5 *8&#10;3. 硬盘：960G M.2 *1 + 16T HDD *4&#10;GPU：RTX 4090 *4&#10;台数：2台 ｜ 单台：80元"
+              class="w-full rounded-lg border border-indigo-200 bg-white p-2.5 text-xs leading-relaxed text-slate-900 placeholder-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-indigo-900 dark:bg-slate-900 dark:text-slate-100"
+            />
+
+            <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 dark:text-slate-300">
+                <label class="inline-flex cursor-pointer items-center gap-1">
+                  <input
+                    v-model="matchDictOnParse"
+                    type="checkbox"
+                    class="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800"
+                  />
+                  <span>匹配词库标准名称</span>
+                </label>
+                <label class="inline-flex cursor-pointer items-center gap-1">
+                  <input
+                    v-model="replaceHardwareOnParse"
+                    type="checkbox"
+                    class="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 dark:border-slate-600 dark:bg-slate-800"
+                  />
+                  <span>清空原有硬件后填入</span>
+                </label>
+              </div>
+              <button
+                type="button"
+                :disabled="!hasParsedContent"
+                class="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+                @click="applyParsedConfig"
+              >
+                一键填入表单
+              </button>
+            </div>
+
+            <!-- Live Parse Preview -->
+            <div v-if="rawPasteText.trim()" class="mt-2.5 space-y-1.5 border-t border-indigo-200/70 pt-2 text-[11px] dark:border-indigo-900/60">
+              <div class="flex flex-wrap gap-1.5">
+                <span v-if="parsedPreview.orderDate" class="rounded bg-white px-2 py-0.5 text-slate-700 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700">
+                  日期：{{ parsedPreview.orderDate }}
+                </span>
+                <span v-if="parsedPreview.salesperson" class="rounded bg-white px-2 py-0.5 text-slate-700 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700">
+                  业务：{{ parsedPreview.salesperson }}
+                </span>
+                <span v-if="parsedPreview.customer" class="rounded bg-white px-2 py-0.5 text-slate-700 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700">
+                  客户：{{ parsedPreview.customer }}
+                </span>
+                <span v-if="parsedPreview.machineQty !== undefined" class="rounded bg-white px-2 py-0.5 text-slate-700 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700">
+                  台数：{{ parsedPreview.machineQty }}
+                </span>
+                <span v-if="parsedPreview.unitAmount !== undefined" class="rounded bg-white px-2 py-0.5 text-slate-700 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700">
+                  单台：¥{{ parsedPreview.unitAmount }}
+                </span>
+              </div>
+
+              <div v-if="parsedPreview.hardwareItems.length > 0" class="flex flex-wrap gap-1.5">
+                <span
+                  v-for="(item, idx) in parsedPreview.hardwareItems"
+                  :key="idx"
+                  class="inline-flex items-center gap-1 rounded px-2 py-0.5 ring-1"
+                  :class="
+                    item.matchedDict
+                      ? 'bg-emerald-50 text-emerald-800 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900'
+                      : 'bg-white text-slate-700 ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700'
+                  "
+                >
+                  <span class="font-semibold">{{ item.category }}:</span>
+                  <span v-if="item.matchedDict && item.originalName !== item.modelName" class="text-slate-400 line-through">
+                    {{ item.originalName }}
+                  </span>
+                  <span>{{ item.modelName }}</span>
+                  <span v-if="item.quantity > 1" class="font-semibold">×{{ item.quantity }}</span>
+                </span>
+              </div>
+
+              <div
+                v-if="parsedPreview.unmatchedLines.length > 0"
+                class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-amber-50 px-2.5 py-1.5 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+              >
+                <span class="truncate">
+                  未自动归类（{{ parsedPreview.unmatchedLines.length }} 行）：{{ parsedPreview.unmatchedLines.join('；') }}
+                </span>
+                <button
+                  type="button"
+                  class="shrink-0 font-medium underline hover:text-amber-900 dark:hover:text-amber-200"
+                  @click="appendUnmatchedToOther"
+                >
+                  追加到「其他」
+                </button>
+              </div>
+            </div>
+          </div>
           <!-- Basic Info -->
           <div class="mb-4 grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/60">
             <div>

@@ -307,3 +307,49 @@ type WebDAVSyncResultDTO struct {
 	SyncedAt   string            `json:"syncedAt"`
 	RemoteMeta *WebDAVRemoteMeta `json:"remoteMeta,omitempty"`
 }
+
+// ExcelImportRowDTO represents one parsed row from an imported Excel worksheet.
+type ExcelImportRowDTO struct {
+	RowNumber       int                 `json:"rowNumber"`
+	OrderDate       string              `json:"orderDate"`
+	Salesperson     string              `json:"salesperson"`
+	Customer        string              `json:"customer"`
+	MachineQty      int                 `json:"machineQty"`
+	UnitAmount      float64             `json:"unitAmount"`
+	TotalAmount     float64             `json:"totalAmount"`
+	HardwareItems   []HardwareItemInput `json:"hardwareItems"`
+	HardwareSummary map[string]string   `json:"hardwareSummary"`
+	Warnings        []string            `json:"warnings"`
+	Errors          []string            `json:"errors"`
+	Valid           bool                `json:"valid"`
+}
+
+// ExcelImportPreviewDTO holds the parsed preview rows and aggregate counts for an Excel file.
+type ExcelImportPreviewDTO struct {
+	Cancelled            bool                `json:"cancelled"`
+	FilePath             string              `json:"filePath"`
+	FileName             string              `json:"fileName"`
+	SheetName            string              `json:"sheetName"`
+	SuggestedArchiveName string              `json:"suggestedArchiveName"`
+	TotalRows            int                 `json:"totalRows"`
+	ValidCount           int                 `json:"validCount"`
+	ErrorCount           int                 `json:"errorCount"`
+	TotalMachines        int                 `json:"totalMachines"`
+	TotalAmount          float64             `json:"totalAmount"`
+	Rows                 []ExcelImportRowDTO `json:"rows"`
+}
+
+// ExcelImportReq submits validated rows to be persisted into active orders or a new archive batch.
+type ExcelImportReq struct {
+	Orders      []SaveOrderReq `json:"orders"`
+	TargetMode  string         `json:"targetMode"`
+	ArchiveName string         `json:"archiveName"`
+}
+
+// ExcelImportResultDTO reports the outcome of committing an Excel import.
+type ExcelImportResultDTO struct {
+	ImportedCount int         `json:"importedCount"`
+	TotalMachines int         `json:"totalMachines"`
+	TotalAmount   float64     `json:"totalAmount"`
+	Archive       *ArchiveDTO `json:"archive,omitempty"`
+}

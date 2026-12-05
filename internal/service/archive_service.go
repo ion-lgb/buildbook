@@ -41,24 +41,80 @@ func (s *ArchiveService) GetSuggestedArchiveName() (string, error) {
 	return suggested, err
 }
 
+// GetSuggestedArchiveNameForOrders returns the default archive title for selected active orders (or all active orders when empty).
+func (s *ArchiveService) GetSuggestedArchiveNameForOrders(orderIDs []int64) (string, error) {
+	uniqueIDs := dedupePositiveIDs(orderIDs)
+	if len(uniqueIDs) == 0 {
+		return s.GetSuggestedArchiveName()
+	}
+
+	var suggested string
+	err := s.store.WithRead(func(conn *sql.DB) error {
+		inClause, args := buildIDInClause(uniqueIDs)
+		var count int
+		var minDate, maxDate sql.NullString
+		query := fmt.Sprintf(
+			`SELECT COUNT(*), MIN(order_date), MAX(order_date)
+			 FROM assembly_orders WHERE archive_id IS NULL AND id IN (%s)`,
+			inClause,
+		)
+		if err := conn.QueryRow(query, args...).Scan(&count, &minDate, &maxDate); err != nil {
+			return fmt.Errorf("query selected orders date span: %w", err)
+		}
+		if count == 0 || !minDate.Valid || !maxDate.Valid {
+			suggested = ""
+			return nil
+		}
+		suggested = fmt.Sprintf("%s 至 %s 装机统计", minDate.String, maxDate.String)
+		return nil
+	})
+	return suggested, err
+}
+
 // ArchiveActiveOrders seals all currently unarchived orders into a new archive batch.
 func (s *ArchiveService) ArchiveActiveOrders(name string) (model.ArchiveDTO, error) {
+	return s.archiveOrdersInternal(name, nil)
+}
+
+// ArchiveSelectedOrders seals the selected unarchived orders into a new archive batch (or all active orders when orderIDs is empty).
+func (s *ArchiveService) ArchiveSelectedOrders(name string, orderIDs []int64) (model.ArchiveDTO, error) {
+	uniqueIDs := dedupePositiveIDs(orderIDs)
+	if len(uniqueIDs) == 0 {
+		return s.ArchiveActiveOrders(name)
+	}
+	return s.archiveOrdersInternal(name, uniqueIDs)
+}
+
+func (s *ArchiveService) archiveOrdersInternal(name string, uniqueIDs []int64) (model.ArchiveDTO, error) {
 	var archive model.ArchiveDTO
 	trimmedName := strings.TrimSpace(name)
 
 	err := s.store.WithWrite(func(tx *sql.Tx) error {
+		whereClause := "archive_id IS NULL"
+		var whereArgs []interface{}
+		if len(uniqueIDs) > 0 {
+			inClause, args := buildIDInClause(uniqueIDs)
+			whereClause += fmt.Sprintf(" AND id IN (%s)", inClause)
+			whereArgs = args
+		}
+
 		var count, totalMachines int
 		var totalAmount float64
 		var minDate, maxDate sql.NullString
 
-		if err := tx.QueryRow(
+		aggQuery := fmt.Sprintf(
 			`SELECT COUNT(*), COALESCE(MIN(order_date), ''), COALESCE(MAX(order_date), ''),
 			        COALESCE(SUM(machine_qty), 0), COALESCE(SUM(total_amount), 0)
-			 FROM assembly_orders WHERE archive_id IS NULL`,
-		).Scan(&count, &minDate, &maxDate, &totalMachines, &totalAmount); err != nil {
-			return fmt.Errorf("aggregate active orders: %w", err)
+			 FROM assembly_orders WHERE %s`,
+			whereClause,
+		)
+		if err := tx.QueryRow(aggQuery, whereArgs...).Scan(&count, &minDate, &maxDate, &totalMachines, &totalAmount); err != nil {
+			return fmt.Errorf("aggregate orders for archive: %w", err)
 		}
 		if count == 0 {
+			if len(uniqueIDs) > 0 {
+				return fmt.Errorf("选中的装机单不存在或已归档")
+			}
 			return fmt.Errorf("当前统计中没有可归档的装机单")
 		}
 
@@ -82,11 +138,15 @@ func (s *ArchiveService) ArchiveActiveOrders(name string) (model.ArchiveDTO, err
 			return fmt.Errorf("read archive id: %w", err)
 		}
 
-		if _, err := tx.Exec(
-			`UPDATE assembly_orders SET archive_id = ?, updated_at = CURRENT_TIMESTAMP WHERE archive_id IS NULL`,
-			archiveID,
-		); err != nil {
-			return fmt.Errorf("bind active orders to archive: %w", err)
+		updateArgs := make([]interface{}, 0, 1+len(whereArgs))
+		updateArgs = append(updateArgs, archiveID)
+		updateArgs = append(updateArgs, whereArgs...)
+		updateQuery := fmt.Sprintf(
+			`UPDATE assembly_orders SET archive_id = ?, updated_at = CURRENT_TIMESTAMP WHERE %s`,
+			whereClause,
+		)
+		if _, err := tx.Exec(updateQuery, updateArgs...); err != nil {
+			return fmt.Errorf("bind orders to archive: %w", err)
 		}
 
 		if err := tx.QueryRow(

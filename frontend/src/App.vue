@@ -99,6 +99,24 @@ async function handleLocalRestore() {
   webdav.scheduleAutoUpload()
 }
 
+async function handleImported() {
+  await Promise.all([
+    dictStore.refreshDict(),
+    currentViewRef.value?.refresh(),
+    statsViewRef.value?.refresh(),
+    archivesViewRef.value?.refresh(),
+    settingsViewRef.value?.refresh(),
+  ])
+  webdav.scheduleAutoUpload()
+}
+
+function handleReuseOrder(order: model.OrderDTO) {
+  activeTab.value = 'current'
+  nextTick(() => {
+    currentViewRef.value?.openDuplicatePreset(order)
+  })
+}
+
 watch(activeTab, (tab) => {
   if (tab === 'stats') {
     statsViewRef.value?.refresh()
@@ -278,6 +296,7 @@ onUnmounted(() => {
         @archived="handleArchived"
         @template-saved="handleTemplateChanged"
         @data-changed="handleDataMutated"
+        @imported="handleImported"
       />
       <StatsView
         v-show="activeTab === 'stats'"
@@ -288,6 +307,8 @@ onUnmounted(() => {
         ref="archivesViewRef"
         @unarchived="handleUnarchived"
         @data-changed="handleDataMutated"
+        @reuse-order="handleReuseOrder"
+        @imported="handleImported"
       />
       <TemplatesView
         v-show="activeTab === 'templates'"

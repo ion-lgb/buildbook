@@ -17,17 +17,22 @@ import {
   RotateCcw,
   Search,
   Trash2,
+  Upload,
 } from 'lucide-vue-next'
 import {
   ArchiveAndExportExcel,
+  ArchiveSelectedAndExportExcel,
   DeleteOrder,
+  DeleteOrdersBatch,
   DuplicateOrder,
   ExportActiveToExcel,
-  GetSuggestedArchiveName,
+  ExportSelectedActiveToExcel,
   ListActiveOrders,
+  PickAndPreviewExcelImport,
 } from '../../wailsjs/go/main/App'
 import { model } from '../../wailsjs/go/models'
 import ArchiveDialog from '../components/ArchiveDialog.vue'
+import ExcelImportModal from '../components/ExcelImportModal.vue'
 import FinanceReportModal from '../components/FinanceReportModal.vue'
 import OrderDrawer, { type DrawerMode } from '../components/OrderDrawer.vue'
 import { useToast } from '../composables/useToast'
@@ -49,6 +54,7 @@ const emit = defineEmits<{
   archived: []
   templateSaved: []
   dataChanged: []
+  imported: []
 }>()
 
 const toast = useToast()
@@ -75,7 +81,17 @@ const drawerMode = ref<DrawerMode>('create')
 const editingOrder = ref<model.OrderDTO | null>(null)
 
 const archiveDialogVisible = ref(false)
-const suggestedArchiveName = ref('')
+const archiveDialogOrders = ref<model.OrderDTO[]>([])
+const archiveDialogPreselectedCount = ref(0)
+const totalActiveCount = ref(0)
+
+const selectedIds = ref<number[]>([])
+const pendingBatchDelete = ref(false)
+const batchDeleting = ref(false)
+
+const importModalVisible = ref(false)
+const importPreview = ref<model.ExcelImportPreviewDTO | null>(null)
+const pickingImport = ref(false)
 
 const pendingDeleteOrder = ref<model.OrderDTO | null>(null)
 const deleting = ref(false)
@@ -213,7 +229,10 @@ async function fetchOrders() {
     )
     orders.value = res.orders || []
     summary.value = res.summary || new model.SummaryDTO({ orderCount: 0, totalMachines: 0, totalAmount: 0 })
+    const validIdSet = new Set(orders.value.map((o) => o.id))
+    selectedIds.value = selectedIds.value.filter((id) => validIdSet.has(id))
     if (!hasActiveFilter.value) {
+      totalActiveCount.value = summary.value.orderCount
       emit('activeCountChange', summary.value.orderCount)
     }
   } catch (err: any) {
@@ -262,6 +281,117 @@ async function openDuplicate(order: model.OrderDTO) {
   } catch (err: any) {
     toast.error(err?.message || String(err))
   }
+}
+
+function openDuplicatePreset(order: model.OrderDTO) {
+  drawerMode.value = 'duplicate'
+  editingOrder.value = order
+  drawerVisible.value = true
+}
+
+const allSelected = computed(
+  () => sortedOrders.value.length > 0 && selectedIds.value.length === sortedOrders.value.length
+)
+
+const selectedOrders = computed(() => {
+  const idSet = new Set(selectedIds.value)
+  return sortedOrders.value.filter((o) => idSet.has(o.id))
+})
+
+const selectedSummary = computed(() => {
+  let machines = 0
+  let amount = 0
+  for (const o of selectedOrders.value) {
+    machines += o.machineQty
+    amount = Math.round((amount + o.totalAmount) * 100) / 100
+  }
+  return {
+    count: selectedOrders.value.length,
+    machines,
+    amount,
+  }
+})
+
+function toggleSelectAll() {
+  if (allSelected.value) {
+    selectedIds.value = []
+  } else {
+    selectedIds.value = sortedOrders.value.map((o) => o.id)
+  }
+}
+
+function toggleSelect(id: number) {
+  const idx = selectedIds.value.indexOf(id)
+  if (idx === -1) {
+    selectedIds.value.push(id)
+  } else {
+    selectedIds.value.splice(idx, 1)
+  }
+}
+
+async function handleExportSelected() {
+  if (selectedIds.value.length === 0) return
+  exporting.value = true
+  try {
+    const filePath = await ExportSelectedActiveToExcel(selectedIds.value)
+    if (filePath) {
+      toast.success(`已导出已选 ${selectedIds.value.length} 单 Excel：${filePath}`)
+    }
+  } catch (err: any) {
+    toast.error(err?.message || String(err))
+  } finally {
+    exporting.value = false
+  }
+}
+
+function openSelectedFinanceReport() {
+  if (selectedOrders.value.length === 0) return
+  const agg = aggregateFinanceSummary(selectedOrders.value)
+  reportText.value = formatFinanceReport(selectedOrders.value)
+  reportTotals.totalMachines = agg.totalMachines
+  reportTotals.gpuMachines = agg.gpuMachines
+  reportTotals.totalAmount = agg.totalAmount
+  reportModalVisible.value = true
+}
+
+async function confirmBatchDelete() {
+  if (selectedIds.value.length === 0) return
+  batchDeleting.value = true
+  try {
+    const deleted = await DeleteOrdersBatch(selectedIds.value)
+    toast.success(`已批量删除 ${deleted} 条装机单`)
+    pendingBatchDelete.value = false
+    selectedIds.value = []
+    await fetchOrders()
+    emit('dataChanged')
+  } catch (err: any) {
+    toast.error(err?.message || String(err))
+  } finally {
+    batchDeleting.value = false
+  }
+}
+
+async function openImportPicker() {
+  pickingImport.value = true
+  try {
+    const prev = await PickAndPreviewExcelImport()
+    if (prev.cancelled) {
+      return
+    }
+    importPreview.value = prev
+    importModalVisible.value = true
+  } catch (err: any) {
+    toast.error(err?.message || String(err))
+  } finally {
+    pickingImport.value = false
+  }
+}
+
+async function handleImported() {
+  importModalVisible.value = false
+  importPreview.value = null
+  await fetchOrders()
+  emit('imported')
 }
 
 async function handleOrderSaved() {
@@ -319,27 +449,44 @@ async function handleExportOnly() {
 
 async function openArchiveDialog() {
   try {
-    const suggested = await GetSuggestedArchiveName()
-    if (!suggested) {
+    let allOrders = orders.value
+    if (hasActiveFilter.value) {
+      const res = await ListActiveOrders(new model.OrderFilter())
+      allOrders = res.orders || []
+      totalActiveCount.value = res.summary?.orderCount || allOrders.length
+    }
+    if (allOrders.length === 0) {
       toast.info('当前统计中没有可归档的装机单')
       return
     }
-    suggestedArchiveName.value = suggested
+    archiveDialogOrders.value = allOrders
+    archiveDialogPreselectedCount.value = 0
     archiveDialogVisible.value = true
   } catch (err: any) {
     toast.error(err?.message || String(err))
   }
 }
 
-async function handleArchiveConfirm(name: string) {
+function openPartialArchiveDialog() {
+  if (selectedOrders.value.length === 0) return
+  archiveDialogOrders.value = selectedOrders.value
+  archiveDialogPreselectedCount.value = selectedOrders.value.length
+  archiveDialogVisible.value = true
+}
+
+async function handleArchiveConfirm(payload: { name: string; orderIds: number[] }) {
   archiving.value = true
   try {
-    const res = await ArchiveAndExportExcel(name)
+    const res =
+      payload.orderIds.length > 0
+        ? await ArchiveSelectedAndExportExcel(payload.name, payload.orderIds)
+        : await ArchiveAndExportExcel(payload.name)
     if (res.cancelled) {
       toast.info('已取消保存，本次未执行归档')
       return
     }
     archiveDialogVisible.value = false
+    selectedIds.value = []
     toast.success(`归档「${res.archive.name}」成功，Excel 已导出`)
     await fetchOrders()
     emit('archived')
@@ -357,6 +504,7 @@ onMounted(() => {
 defineExpose({
   refresh: fetchOrders,
   openCreate,
+  openDuplicatePreset,
 })
 </script>
 
@@ -405,6 +553,15 @@ defineExpose({
         </button>
         <button
           type="button"
+          :disabled="pickingImport"
+          class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          @click="openImportPicker"
+        >
+          <Upload class="h-4 w-4 text-slate-500 dark:text-slate-400" />
+          {{ pickingImport ? '读取中...' : '导入 Excel' }}
+        </button>
+        <button
+          type="button"
           :disabled="exporting || orders.length === 0"
           class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
           @click="handleExportOnly"
@@ -414,7 +571,7 @@ defineExpose({
         </button>
         <button
           type="button"
-          :disabled="archiving || summary.orderCount === 0"
+          :disabled="archiving || totalActiveCount === 0"
           class="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-sm font-medium text-amber-800 shadow-sm transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-900/50"
           @click="openArchiveDialog"
         >
@@ -555,14 +712,80 @@ defineExpose({
       </div>
     </div>
 
+    <!-- Batch Action Bar -->
+    <div
+      v-if="selectedIds.length > 0"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2 text-xs shadow-sm dark:border-blue-900/60 dark:bg-blue-950/40"
+    >
+      <div class="flex items-center gap-2 text-blue-800 dark:text-blue-200">
+        <span class="font-semibold">已选 {{ selectedSummary.count }} 单</span>
+        <span class="text-blue-600/80 tabular-nums dark:text-blue-300">
+          · {{ selectedSummary.machines }} 台 · ¥ {{ formatMoney(selectedSummary.amount) }}
+        </span>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          :disabled="archiving"
+          class="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 font-medium text-amber-800 hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+          @click="openPartialArchiveDialog"
+        >
+          <Archive class="h-3.5 w-3.5" />
+          归档并导出已选
+        </button>
+        <button
+          type="button"
+          :disabled="exporting"
+          class="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          @click="handleExportSelected"
+        >
+          <Download class="h-3.5 w-3.5" />
+          仅导出已选 Excel
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-medium text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/60 dark:text-emerald-300"
+          @click="openSelectedFinanceReport"
+        >
+          <FileText class="h-3.5 w-3.5" />
+          已选财务汇报
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/60 dark:text-rose-300"
+          @click="pendingBatchDelete = true"
+        >
+          <Trash2 class="h-3.5 w-3.5" />
+          批量删除
+        </button>
+        <button
+          type="button"
+          class="rounded-md px-2 py-1 text-slate-500 hover:bg-slate-200/70 dark:text-slate-400 dark:hover:bg-slate-800"
+          @click="selectedIds = []"
+        >
+          取消选择
+        </button>
+      </div>
+    </div>
+
     <!-- 16-Column Data Table -->
     <div class="relative flex-1 overflow-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
       <table
         class="w-full border-collapse text-left text-xs"
-        :class="hideEmptyCols && hiddenColCount > 0 ? 'min-w-[960px]' : 'min-w-[1620px]'"
+        :class="hideEmptyCols && hiddenColCount > 0 ? 'min-w-[990px]' : 'min-w-[1650px]'"
       >
         <thead class="sticky top-0 z-20 bg-slate-100 text-slate-700 shadow-[inset_0_-1px_0_0_rgb(226,232,240)] dark:bg-slate-800 dark:text-slate-200 dark:shadow-[inset_0_-1px_0_0_rgb(51,65,85)]">
           <tr>
+            <th class="w-9 border-r border-slate-200 px-2 py-2.5 text-center dark:border-slate-700">
+              <input
+                type="checkbox"
+                :checked="allSelected"
+                :disabled="sortedOrders.length === 0"
+                aria-label="全选当前装机单"
+                class="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 dark:border-slate-600 dark:bg-slate-800"
+                @change="toggleSelectAll"
+              />
+            </th>
             <th
               class="cursor-pointer select-none whitespace-nowrap border-r border-slate-200 px-2.5 py-2.5 font-semibold hover:bg-slate-200/60 dark:border-slate-700 dark:hover:bg-slate-700/60 w-[104px]"
               @click="toggleSort('orderDate')"
@@ -625,7 +848,7 @@ defineExpose({
 
         <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
           <tr v-if="!loading && sortedOrders.length === 0">
-            <td :colspan="7 + visibleCategories.length" class="px-6 py-16 text-center text-sm text-slate-400 dark:text-slate-500">
+            <td :colspan="8 + visibleCategories.length" class="px-6 py-16 text-center text-sm text-slate-400 dark:text-slate-500">
               <div class="mx-auto max-w-sm space-y-2">
                 <p class="font-medium text-slate-500 dark:text-slate-300">
                   {{ hasActiveFilter ? '没有符合筛选条件的装机单' : '当前统计周期暂无装机记录' }}
@@ -642,8 +865,21 @@ defineExpose({
             :key="order.id"
             title="双击可快速编辑"
             class="group cursor-pointer transition-colors hover:bg-blue-50/40 dark:hover:bg-slate-800/70"
+            :class="selectedIds.includes(order.id) ? 'bg-blue-50/30 dark:bg-blue-950/20' : ''"
             @dblclick="openEdit(order)"
           >
+            <td
+              class="border-r border-slate-100 px-2 py-2 text-center dark:border-slate-800"
+              @click.stop
+              @dblclick.stop
+            >
+              <input
+                type="checkbox"
+                :checked="selectedIds.includes(order.id)"
+                class="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 dark:border-slate-600 dark:bg-slate-800"
+                @change="toggleSelect(order.id)"
+              />
+            </td>
             <td class="whitespace-nowrap border-r border-slate-100 px-2.5 py-2 text-slate-700 tabular-nums dark:border-slate-800 dark:text-slate-300">
               {{ order.orderDate }}
             </td>
@@ -717,7 +953,7 @@ defineExpose({
           class="sticky bottom-0 z-20 bg-slate-100 font-semibold text-slate-900 shadow-[inset_0_1px_0_0_rgb(203,213,225)] dark:bg-slate-800 dark:text-slate-100 dark:shadow-[inset_0_1px_0_0_rgb(51,65,85)]"
         >
           <tr>
-            <td :colspan="3 + visibleCategories.length" class="border-r border-slate-200 px-3 py-2.5 text-left dark:border-slate-700">
+            <td :colspan="4 + visibleCategories.length" class="border-r border-slate-200 px-3 py-2.5 text-left dark:border-slate-700">
               合计（共 {{ summary.orderCount }} 单）
             </td>
             <td class="border-r border-slate-200 px-2.5 py-2.5 text-right tabular-nums dark:border-slate-700">
@@ -748,11 +984,22 @@ defineExpose({
     <!-- Archive Confirmation Dialog -->
     <ArchiveDialog
       :visible="archiveDialogVisible"
-      :suggested-name="suggestedArchiveName"
-      :summary="summary"
+      :orders="archiveDialogOrders"
+      :preselected-count="archiveDialogPreselectedCount"
+      :total-active-count="totalActiveCount"
       :submitting="archiving"
       @close="archiveDialogVisible = false"
       @confirm="handleArchiveConfirm"
+    />
+
+    <!-- Excel Import Preview Modal -->
+    <ExcelImportModal
+      :visible="importModalVisible"
+      :preview="importPreview"
+      default-target-mode="active"
+      @close="importModalVisible = false"
+      @reselect="openImportPicker"
+      @imported="handleImported"
     />
 
     <!-- Finance Report Modal -->
@@ -764,6 +1011,40 @@ defineExpose({
       :total-amount="reportTotals.totalAmount"
       @close="reportModalVisible = false"
     />
+
+    <!-- Batch Delete Confirmation Modal -->
+    <Teleport to="body">
+      <div
+        v-if="pendingBatchDelete"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+      >
+        <div class="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800">
+          <h3 class="text-base font-semibold text-slate-900 dark:text-slate-100">确认批量删除装机单？</h3>
+          <p class="mt-2 text-sm text-slate-600 dark:text-slate-300">
+            将永久删除已选中的 <span class="font-bold">{{ selectedSummary.count }}</span> 条装机单（共
+            {{ selectedSummary.machines }} 台，¥{{ formatMoney(selectedSummary.amount) }}），删除后不可恢复。
+          </p>
+          <div class="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              :disabled="batchDeleting"
+              class="rounded-md border border-slate-300 px-3.5 py-1.5 text-sm text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              @click="pendingBatchDelete = false"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              :disabled="batchDeleting"
+              class="rounded-md bg-rose-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-50"
+              @click="confirmBatchDelete"
+            >
+              {{ batchDeleting ? '删除中...' : '确认删除' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
 
     <!-- Delete Confirmation Modal -->
     <Teleport to="body">

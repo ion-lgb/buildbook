@@ -3,25 +3,30 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import {
   Check,
   ClipboardCopy,
+  Copy,
   Download,
   Eye,
   FileText,
   Pencil,
   RotateCcw,
   Search,
+  Upload,
   X,
 } from 'lucide-vue-next'
 import {
+  DuplicateOrder,
   ExportArchiveToExcel,
   ExportMultipleArchivesToExcel,
   GetArchiveOrders,
   GetMultiArchiveOrders,
   ListArchives,
+  PickAndPreviewExcelImport,
   RenameArchive,
   SearchArchivedOrders,
   UnarchiveBatch,
 } from '../../wailsjs/go/main/App'
 import { model } from '../../wailsjs/go/models'
+import ExcelImportModal from '../components/ExcelImportModal.vue'
 import FinanceReportModal from '../components/FinanceReportModal.vue'
 import { useToast } from '../composables/useToast'
 import { HARDWARE_CATEGORIES, formatMoney } from '../utils/format'
@@ -36,6 +41,8 @@ import {
 const emit = defineEmits<{
   unarchived: []
   dataChanged: []
+  reuseOrder: [order: model.OrderDTO]
+  imported: []
 }>()
 
 const toast = useToast()
@@ -264,6 +271,43 @@ async function handleMultiReport() {
   }
 }
 
+const importModalVisible = ref(false)
+const importPreview = ref<model.ExcelImportPreviewDTO | null>(null)
+const pickingImport = ref(false)
+
+async function openImportPicker() {
+  pickingImport.value = true
+  try {
+    const prev = await PickAndPreviewExcelImport()
+    if (prev.cancelled) {
+      return
+    }
+    importPreview.value = prev
+    importModalVisible.value = true
+  } catch (err: any) {
+    toast.error(err?.message || String(err))
+  } finally {
+    pickingImport.value = false
+  }
+}
+
+async function handleImported() {
+  importModalVisible.value = false
+  importPreview.value = null
+  await fetchArchives()
+  emit('imported')
+}
+
+async function reuseHistoricalOrder(orderId: number) {
+  try {
+    const copy = await DuplicateOrder(orderId)
+    detailVisible.value = false
+    emit('reuseOrder', copy)
+  } catch (err: any) {
+    toast.error(err?.message || String(err))
+  }
+}
+
 async function copyOrderText(order: model.OrderDTO | model.ArchivedOrderDTO) {
   try {
     await copyTextToClipboard(formatSingleOrderText(order))
@@ -384,24 +428,36 @@ defineExpose({
         </button>
       </div>
 
-      <div v-if="!searchActive && selectedIds.length > 0" class="flex items-center gap-2">
-        <span class="text-xs font-medium text-blue-700 dark:text-blue-400">已选 {{ selectedIds.length }} 批</span>
+      <div class="flex items-center gap-2">
+        <div v-if="!searchActive && selectedIds.length > 0" class="flex items-center gap-2">
+          <span class="text-xs font-medium text-blue-700 dark:text-blue-400">已选 {{ selectedIds.length }} 批</span>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
+            @click="handleMultiReport"
+          >
+            <FileText class="h-3.5 w-3.5" />
+            合并财务汇报
+          </button>
+          <button
+            type="button"
+            :disabled="mergingExport"
+            class="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-900/60"
+            @click="handleMultiExport"
+          >
+            <Download class="h-3.5 w-3.5" />
+            {{ mergingExport ? '导出中...' : '合并导出 Excel' }}
+          </button>
+        </div>
         <button
+          v-if="!searchActive"
           type="button"
-          class="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60"
-          @click="handleMultiReport"
+          :disabled="pickingImport"
+          class="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          @click="openImportPicker"
         >
-          <FileText class="h-3.5 w-3.5" />
-          合并财务汇报
-        </button>
-        <button
-          type="button"
-          :disabled="mergingExport"
-          class="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50 dark:border-blue-900/60 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-900/60"
-          @click="handleMultiExport"
-        >
-          <Download class="h-3.5 w-3.5" />
-          {{ mergingExport ? '导出中...' : '合并导出 Excel' }}
+          <Upload class="h-3.5 w-3.5" />
+          {{ pickingImport ? '读取中...' : '导入历史 Excel' }}
         </button>
       </div>
     </div>
@@ -481,14 +537,24 @@ defineExpose({
                 {{ formatMoney(o.totalAmount) }}
               </td>
               <td class="sticky right-0 bg-white px-2 py-1.5 text-center dark:bg-slate-900">
-                <button
-                  type="button"
-                  title="复制配置文本"
-                  class="rounded p-1 text-slate-500 hover:bg-emerald-100 hover:text-emerald-700 dark:text-slate-400 dark:hover:bg-emerald-950/60 dark:hover:text-emerald-400"
-                  @click="copyOrderText(o)"
-                >
-                  <ClipboardCopy class="h-3.5 w-3.5" />
-                </button>
+                <div class="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    title="复用为新单"
+                    class="rounded p-1 text-slate-500 hover:bg-blue-100 hover:text-blue-700 dark:text-slate-400 dark:hover:bg-blue-950/60 dark:hover:text-blue-400"
+                    @click="reuseHistoricalOrder(o.id)"
+                  >
+                    <Copy class="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    title="复制配置文本"
+                    class="rounded p-1 text-slate-500 hover:bg-emerald-100 hover:text-emerald-700 dark:text-slate-400 dark:hover:bg-emerald-950/60 dark:hover:text-emerald-400"
+                    @click="copyOrderText(o)"
+                  >
+                    <ClipboardCopy class="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </td>
             </tr>
           </tbody>
@@ -733,14 +799,24 @@ defineExpose({
                     {{ formatMoney(o.totalAmount) }}
                   </td>
                   <td class="whitespace-nowrap border border-slate-200 px-2 py-1.5 text-center dark:border-slate-800">
-                    <button
-                      type="button"
-                      title="复制配置文本"
-                      class="rounded p-1 text-slate-500 hover:bg-emerald-100 hover:text-emerald-700 dark:text-slate-400 dark:hover:bg-emerald-950/60 dark:hover:text-emerald-400"
-                      @click="copyOrderText(o)"
-                    >
-                      <ClipboardCopy class="h-3.5 w-3.5" />
-                    </button>
+                    <div class="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        title="复用为新单"
+                        class="rounded p-1 text-slate-500 hover:bg-blue-100 hover:text-blue-700 dark:text-slate-400 dark:hover:bg-blue-950/60 dark:hover:text-blue-400"
+                        @click="reuseHistoricalOrder(o.id)"
+                      >
+                        <Copy class="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        title="复制配置文本"
+                        class="rounded p-1 text-slate-500 hover:bg-emerald-100 hover:text-emerald-700 dark:text-slate-400 dark:hover:bg-emerald-950/60 dark:hover:text-emerald-400"
+                        @click="copyOrderText(o)"
+                      >
+                        <ClipboardCopy class="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               </tbody>
@@ -774,6 +850,16 @@ defineExpose({
       :gpu-machines="reportTotals.gpuMachines"
       :total-amount="reportTotals.totalAmount"
       @close="reportModalVisible = false"
+    />
+
+    <!-- Historical Excel Import Modal -->
+    <ExcelImportModal
+      :visible="importModalVisible"
+      :preview="importPreview"
+      default-target-mode="archive"
+      @close="importModalVisible = false"
+      @reselect="openImportPicker"
+      @imported="handleImported"
     />
 
     <!-- Unarchive Confirmation Modal -->
