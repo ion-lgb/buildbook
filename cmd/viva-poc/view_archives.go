@@ -236,11 +236,13 @@ func (a *buildBookApp) viewArchives(c ui.C) {
 						ui.Text(c, "在「当前统计」点击「归档并导出 Excel」后，结算批次将永久保存在这里").FontSize(12).Muted()
 					})
 				} else {
+					archVBar := ui.ID(c)
+					archHBar := ui.ID(c)
 					ui.Table(c, &a.archivesTable, ui.TableSpec{
-						Source:         &a.archivesSource,
-						Checkboxes:     true,
-						SelectAllLabel: "全选归档批次",
-						SelectRowLabel: "勾选归档批次",
+						Source:                   &a.archivesSource,
+						Checkboxes:               true,
+						SelectAllLabel:           "全选归档批次",
+						SelectRowLabel:           "勾选归档批次",
 						Columns: []ui.TableColumn{
 							{Title: "归档名称", Width: 230},
 							{Title: "装机日期区间", Width: 210},
@@ -249,9 +251,15 @@ func (a *buildBookApp) viewArchives(c ui.C) {
 							{Title: "总金额", Width: 120, Alignment: style.TableAlignRight},
 							{Title: "归档时间"},
 						},
-						Striped:   true,
-						RowHeight: 36,
-						FontSize:  12,
+						Striped:                  true,
+						RowHeight:                36,
+						FontSize:                 12,
+						Scrollbar:                archVBar,
+						HorizontalScrollbar:      archHBar,
+						ScrollbarLabel:           "归档批次纵向滚动条",
+						HorizontalScrollbarLabel: "归档批次横向滚动条",
+						ScrollbarSize:            10,
+						ScrollbarGutter:          14,
 					}).Grow(1).FillWidth()
 
 					if sel := a.archivesTable.Selected(); sel >= 0 && sel < len(a.archives) {
@@ -302,15 +310,22 @@ func (a *buildBookApp) viewArchives(c ui.C) {
 					}
 				})
 				ui.Divider(c).FillWidth()
+				detailVBar := ui.ID(c)
+				detailHBar := ui.ID(c)
 				ui.Table(c, &a.archiveOrdersTable, ui.TableSpec{
-					Source:          &a.archiveOrdersSource,
-					Columns:         a.orderTableColumns(model.HardwareCategories),
-					FrozenColumns:   3,
-					FitHeadings:     true,
-					Striped:         true,
-					RowHeight:       36,
-					FontSize:        12,
-					ScrollbarGutter: 12,
+					Source:                   &a.archiveOrdersSource,
+					Columns:                  a.orderTableColumns(model.HardwareCategories),
+					FrozenColumns:            3,
+					FitHeadings:              true,
+					Striped:                  true,
+					RowHeight:                36,
+					FontSize:                 12,
+					Scrollbar:                detailVBar,
+					HorizontalScrollbar:      detailHBar,
+					ScrollbarLabel:           "归档明细纵向滚动条",
+					HorizontalScrollbarLabel: "归档明细横向滚动条",
+					ScrollbarSize:            10,
+					ScrollbarGutter:          14,
 				}).Grow(1).FillWidth()
 			})
 	})
@@ -361,15 +376,22 @@ func (a *buildBookApp) viewArchiveSearchResults(c ui.C) {
 					ui.Text(c, "在所有历史归档中未找到匹配的装机记录").FontSize(13).Muted()
 				})
 			} else {
+				searchVBar := ui.ID(c)
+				searchHBar := ui.ID(c)
 				ui.Table(c, &a.archiveSearchTable, ui.TableSpec{
-					Source:          &a.archiveSearchSource,
-					Columns:         a.archiveSearchTableColumns(),
-					FrozenColumns:   4,
-					FitHeadings:     true,
-					Striped:         true,
-					RowHeight:       36,
-					FontSize:        12,
-					ScrollbarGutter: 12,
+					Source:                   &a.archiveSearchSource,
+					Columns:                  a.archiveSearchTableColumns(),
+					FrozenColumns:            4,
+					FitHeadings:              true,
+					Striped:                  true,
+					RowHeight:                36,
+					FontSize:                 12,
+					Scrollbar:                searchVBar,
+					HorizontalScrollbar:      searchHBar,
+					ScrollbarLabel:           "归档搜索纵向滚动条",
+					HorizontalScrollbarLabel: "归档搜索横向滚动条",
+					ScrollbarSize:            10,
+					ScrollbarGutter:          14,
 				}).Grow(1).FillWidth()
 			}
 		})

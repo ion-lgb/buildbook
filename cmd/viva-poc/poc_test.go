@@ -337,3 +337,49 @@ func TestVivaFullFeatureHeadlessFlow(t *testing.T) {
 	_ = session.Frame()
 	maybeShot("07-orders-dark.png")
 }
+
+func TestTableHorizontalScrollbarDrag(t *testing.T) {
+	m := openDemoApp(t, themeLight)
+
+	var canvas gfx.Canvas
+	session, err := headless.Open(newAppConfig(m), &canvas, headless.Options{Scale: 1})
+	if err != nil {
+		t.Fatalf("headless.Open: %v", err)
+	}
+	defer session.Close()
+
+	if err := session.Frame(); err != nil {
+		t.Fatalf("initial frame: %v", err)
+	}
+	// Move pointer over the table so Viva reveals the hover scrollbar thumb.
+	if err := session.Move(600, 360); err != nil {
+		t.Fatalf("move pointer over table: %v", err)
+	}
+	if err := session.Frame(); err != nil {
+		t.Fatalf("frame after hover: %v", err)
+	}
+
+	hbar, ok := session.Hit("装机单横向滚动条")
+	if !ok || hbar.ID.IsZero() {
+		t.Fatalf("expected interactive horizontal scrollbar hit named 装机单横向滚动条, ok=%v hit=%+v", ok, hbar)
+	}
+
+	startX := hbar.Bounds.X + 4
+	startY := hbar.Bounds.Y + hbar.Bounds.Height/2
+	if err := session.Press(startX, startY); err != nil {
+		t.Fatalf("press horizontal scrollbar thumb: %v", err)
+	}
+	if err := session.Move(startX+120, startY); err != nil {
+		t.Fatalf("drag horizontal scrollbar thumb: %v", err)
+	}
+	if err := session.Release(startX+120, startY); err != nil {
+		t.Fatalf("release horizontal scrollbar thumb: %v", err)
+	}
+	if err := session.Frame(); err != nil {
+		t.Fatalf("frame after drag: %v", err)
+	}
+	if m.ordersTable.Scroll.OffsetX <= 0 {
+		t.Fatalf("expected ordersTable horizontal scroll OffsetX > 0 after dragging scrollbar, got %v (maxX=%v, bounds=%+v)",
+			m.ordersTable.Scroll.OffsetX, m.ordersTable.Scroll.MaxX(), hbar.Bounds)
+	}
+}

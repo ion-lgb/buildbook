@@ -368,18 +368,25 @@ func (a *buildBookApp) viewCurrentOrders(c ui.C) {
 						ui.Text(c, "点击右上角「+ 新建装机单」或按 ⌘/Ctrl+N 开始录入").FontSize(12).Muted()
 					})
 				} else {
+					vbarID := ui.ID(c)
+					hbarID := ui.ID(c)
 					tbl := ui.Table(c, &a.ordersTable, ui.TableSpec{
-						Source:          &a.ordersSource,
-						Columns:         cols,
-						Checkboxes:      true,
-						SelectAllLabel:  "全选装机单",
-						SelectRowLabel:  "勾选装机单",
-						FrozenColumns:   3,
-						FitHeadings:     true,
-						Striped:         true,
-						RowHeight:       38,
-						FontSize:        12,
-						ScrollbarGutter: 12,
+						Source:                   &a.ordersSource,
+						Columns:                  cols,
+						Checkboxes:               true,
+						SelectAllLabel:           "全选装机单",
+						SelectRowLabel:           "勾选装机单",
+						FrozenColumns:            3,
+						FitHeadings:              true,
+						Striped:                  true,
+						RowHeight:                38,
+						FontSize:                 12,
+						Scrollbar:                vbarID,
+						HorizontalScrollbar:      hbarID,
+						ScrollbarLabel:           "装机单纵向滚动条",
+						HorizontalScrollbarLabel: "装机单横向滚动条",
+						ScrollbarSize:            10,
+						ScrollbarGutter:          14,
 					}).Grow(1).FillWidth()
 
 					if colIdx, ok := tbl.HeaderClicked(); ok {

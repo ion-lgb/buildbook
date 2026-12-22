@@ -134,6 +134,8 @@ func (a *buildBookApp) viewSettingsDict(c ui.C) {
 					ui.Text(c, "暂无匹配的词库词条").FontSize(13).Muted()
 				})
 			} else {
+				dictVBar := ui.ID(c)
+				dictHBar := ui.ID(c)
 				tbl := ui.Table(c, &a.dictTable, ui.TableSpec{
 					Source: &a.dictSource,
 					Columns: []ui.TableColumn{
@@ -142,9 +144,15 @@ func (a *buildBookApp) viewSettingsDict(c ui.C) {
 						{Title: "使用次数", Width: 90, Alignment: style.TableAlignRight},
 						{Title: "最近使用", Width: 170},
 					},
-					Striped:   true,
-					RowHeight: 36,
-					FontSize:  12,
+					Striped:                  true,
+					RowHeight:                36,
+					FontSize:                 12,
+					Scrollbar:                dictVBar,
+					HorizontalScrollbar:      dictHBar,
+					ScrollbarLabel:           "词库纵向滚动条",
+					HorizontalScrollbarLabel: "词库横向滚动条",
+					ScrollbarSize:            10,
+					ScrollbarGutter:          14,
 				}).Grow(1).FillWidth()
 				if tbl.DoubleClicked() {
 					if sel := a.selectedDictItem(); sel != nil {
@@ -553,6 +561,8 @@ func (a *buildBookApp) viewSettingsBackup(c ui.C) {
 					ui.Text(c, "暂无自动备份快照（每次执行「归档」或「Excel 导入」前会自动生成一份一致性数据库备份）").FontSize(12).Muted()
 				})
 			} else {
+				bkVBar := ui.ID(c)
+				bkHBar := ui.ID(c)
 				ui.Table(c, &a.backupsTable, ui.TableSpec{
 					Source: &a.backupsSource,
 					Columns: []ui.TableColumn{
@@ -560,9 +570,15 @@ func (a *buildBookApp) viewSettingsBackup(c ui.C) {
 						{Title: "大小", Width: 100, Alignment: style.TableAlignRight},
 						{Title: "修改时间", Width: 180},
 					},
-					Striped:   true,
-					RowHeight: 36,
-					FontSize:  12,
+					Striped:                  true,
+					RowHeight:                36,
+					FontSize:                 12,
+					Scrollbar:                bkVBar,
+					HorizontalScrollbar:      bkHBar,
+					ScrollbarLabel:           "快照纵向滚动条",
+					HorizontalScrollbarLabel: "快照横向滚动条",
+					ScrollbarSize:            10,
+					ScrollbarGutter:          14,
 				}).Grow(1).FillWidth()
 			}
 		})

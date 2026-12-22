@@ -187,6 +187,8 @@ func (a *buildBookApp) viewExcelImportModal(c ui.C) {
 
 			// Preview table
 			ui.Column(c).Grow(1).FillWidth().Radius(8).Background(theme.Card).Border(1, theme.Border).Clip().Children(func() {
+				impVBar := ui.ID(c)
+				impHBar := ui.ID(c)
 				ui.Table(c, &a.importTable, ui.TableSpec{
 					Source:         &a.importSource,
 					Checkboxes:     true,
@@ -203,11 +205,16 @@ func (a *buildBookApp) viewExcelImportModal(c ui.C) {
 						{Title: "金额", Width: 92, Alignment: style.TableAlignRight},
 						{Title: "校验状态", Width: 180},
 					},
-					FitHeadings:     true,
-					Striped:         true,
-					RowHeight:       36,
-					FontSize:        12,
-					ScrollbarGutter: 12,
+					FitHeadings:              true,
+					Striped:                  true,
+					RowHeight:                36,
+					FontSize:                 12,
+					Scrollbar:                impVBar,
+					HorizontalScrollbar:      impHBar,
+					ScrollbarLabel:           "导入预览纵向滚动条",
+					HorizontalScrollbarLabel: "导入预览横向滚动条",
+					ScrollbarSize:            10,
+					ScrollbarGutter:          14,
 				}).Grow(1).FillWidth()
 			})
 

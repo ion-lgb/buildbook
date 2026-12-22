@@ -134,12 +134,20 @@ func (a *buildBookApp) viewStats(c ui.C) {
 				Border(1, theme.Border).
 				Children(func() {
 					ui.Text(c, "按业务员汇总明细").FontSize(13).Bold()
+					salesVBar := ui.ID(c)
+					salesHBar := ui.ID(c)
 					ui.Table(c, &a.salesTable, ui.TableSpec{
-						Source:    &a.salesSource,
-						Columns:   statCols,
-						Striped:   true,
-						RowHeight: 34,
-						FontSize:  12,
+						Source:                   &a.salesSource,
+						Columns:                  statCols,
+						Striped:                  true,
+						RowHeight:                34,
+						FontSize:                 12,
+						Scrollbar:                salesVBar,
+						HorizontalScrollbar:      salesHBar,
+						ScrollbarLabel:           "业务员汇总纵向滚动条",
+						HorizontalScrollbarLabel: "业务员汇总横向滚动条",
+						ScrollbarSize:            10,
+						ScrollbarGutter:          14,
 					}).FillWidth().Height(210)
 				})
 
@@ -152,12 +160,20 @@ func (a *buildBookApp) viewStats(c ui.C) {
 				Border(1, theme.Border).
 				Children(func() {
 					ui.Text(c, "按客户汇总明细").FontSize(13).Bold()
+					custVBar := ui.ID(c)
+					custHBar := ui.ID(c)
 					ui.Table(c, &a.customerTable, ui.TableSpec{
-						Source:    &a.customerSource,
-						Columns:   statCols,
-						Striped:   true,
-						RowHeight: 34,
-						FontSize:  12,
+						Source:                   &a.customerSource,
+						Columns:                  statCols,
+						Striped:                  true,
+						RowHeight:                34,
+						FontSize:                 12,
+						Scrollbar:                custVBar,
+						HorizontalScrollbar:      custHBar,
+						ScrollbarLabel:           "客户汇总纵向滚动条",
+						HorizontalScrollbarLabel: "客户汇总横向滚动条",
+						ScrollbarSize:            10,
+						ScrollbarGutter:          14,
 					}).FillWidth().Height(210)
 				})
 		})

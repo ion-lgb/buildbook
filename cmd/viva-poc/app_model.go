@@ -1518,6 +1518,7 @@ func (a *buildBookApp) viewSidebar(c ui.C) {
 				ui.Column(c).Gap(2).Children(func() {
 					ui.Text(c, "⌘/Ctrl + N 快速新建单据").FontSize(11).Muted()
 					ui.Text(c, "⌘/Ctrl + Enter 保存表单").FontSize(11).Muted()
+					ui.Text(c, "Shift + 滚轮 / 拖动滚动条横向浏览").FontSize(11).Muted()
 				})
 			})
 		})
@@ -1529,8 +1530,9 @@ func newAppConfig(m *buildBookApp) app.Config {
 		title = "BuildBook 装机簿 (演示数据)"
 	}
 	page := ui.NewPage(ui.PageConfig{
-		View:  m.page,
-		Theme: &m.theme,
+		View:          m.page,
+		Theme:         &m.theme,
+		ScrollbarSize: 10,
 	})
 	return ui.Configure(page, app.Config{
 		Title:       title,
