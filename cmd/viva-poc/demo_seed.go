@@ -11,7 +11,7 @@ import (
 // assembly records, dictionary history, and 3 historical archive batches so
 // evaluators can immediately inspect the 16-column table, pinyin combobox,
 // native GPU charts, and archive browser without touching production data.
-func seedDemoData(orderSvc *service.OrderService, archiveSvc *service.ArchiveService) error {
+func seedDemoData(orderSvc *service.OrderService, archiveSvc *service.ArchiveService, templateSvc *service.TemplateService) error {
 	// 1. Seed 3 historical archive cycles for StatsView trend chart & ArchivesView.
 	historicalBatches := []struct {
 		name   string
@@ -234,6 +234,46 @@ func seedDemoData(orderSvc *service.OrderService, archiveSvc *service.ArchiveSer
 	for _, req := range activeOrders {
 		if _, err := orderSvc.CreateOrder(req); err != nil {
 			return fmt.Errorf("seed active order: %w", err)
+		}
+	}
+
+	// 3. Seed 2 standard configuration templates.
+	if templateSvc != nil {
+		templates := []model.SaveTemplateReq{
+			{
+				Name:              "双路 8468 4卡 L40S AI 推理 4U",
+				DefaultUnitAmount: 100,
+				Items: []model.HardwareItemInput{
+					{Category: "CPU", ModelName: "Intel Xeon Platinum 8468", Quantity: 2},
+					{Category: "主板", ModelName: "Supermicro X13DEG-OA", Quantity: 1},
+					{Category: "内存", ModelName: "三星 64G DDR5 4800", Quantity: 16},
+					{Category: "硬盘", ModelName: "三星 PM9A3 960G M.2", Quantity: 2},
+					{Category: "硬盘", ModelName: "Intel D7-P5520 7.68T U.2", Quantity: 4},
+					{Category: "电源", ModelName: "2700W 钛金冗余电源", Quantity: 2},
+					{Category: "机箱", ModelName: "4U 8卡 GPU 机箱", Quantity: 1},
+					{Category: "GPU", ModelName: "NVIDIA L40S 48G", Quantity: 4},
+					{Category: "网卡", ModelName: "Mellanox CX-6 100G 双口", Quantity: 1},
+				},
+			},
+			{
+				Name:              "双路 EPYC 9554 2U 12盘位存储型",
+				DefaultUnitAmount: 50,
+				Items: []model.HardwareItemInput{
+					{Category: "CPU", ModelName: "AMD EPYC 9554", Quantity: 2},
+					{Category: "主板", ModelName: "Supermicro H13DSH", Quantity: 1},
+					{Category: "内存", ModelName: "海力士 32G DDR5", Quantity: 8},
+					{Category: "硬盘", ModelName: "三星 PM9A3 1.92T", Quantity: 2},
+					{Category: "硬盘", ModelName: "希捷 Exos X20 18T SATA", Quantity: 12},
+					{Category: "电源", ModelName: "1200W 冗余电源", Quantity: 2},
+					{Category: "机箱", ModelName: "2U 12盘位机箱", Quantity: 1},
+					{Category: "阵列卡", ModelName: "Broadcom 9560-16i", Quantity: 1},
+				},
+			},
+		}
+		for _, tpl := range templates {
+			if _, err := templateSvc.SaveTemplate(tpl); err != nil {
+				return fmt.Errorf("seed demo template %q: %w", tpl.Name, err)
+			}
 		}
 	}
 	return nil

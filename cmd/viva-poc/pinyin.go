@@ -207,21 +207,3 @@ func formatMoney(amount float64) string {
 func todayString() string {
 	return time.Now().Format("2006-01-02")
 }
-
-func formatSingleOrderText(order model.OrderDTO) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s | 业务:%s | 客户:%s | %d台 × ¥%s = ¥%s\n",
-		order.OrderDate,
-		order.Salesperson,
-		order.Customer,
-		order.MachineQty,
-		formatMoney(order.UnitAmount),
-		formatMoney(order.TotalAmount),
-	)
-	for _, cat := range model.HardwareCategories {
-		if v := strings.TrimSpace(order.HardwareSummary[cat]); v != "" {
-			fmt.Fprintf(&b, "%s: %s\n", cat, v)
-		}
-	}
-	return strings.TrimSpace(b.String())
-}

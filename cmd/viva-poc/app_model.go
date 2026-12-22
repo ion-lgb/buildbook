@@ -1,11 +1,18 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"buildbook/internal/db"
 	"buildbook/internal/model"
@@ -22,9 +29,11 @@ import (
 type navTab string
 
 const (
-	tabCurrent  navTab = "current"
-	tabStats    navTab = "stats"
-	tabArchives navTab = "archives"
+	tabCurrent   navTab = "current"
+	tabStats     navTab = "stats"
+	tabArchives  navTab = "archives"
+	tabTemplates navTab = "templates"
+	tabSettings  navTab = "settings"
 )
 
 type themeMode string
@@ -43,13 +52,31 @@ const (
 	drawerDuplicate drawerMode = "duplicate"
 )
 
+type settingsTab string
+
+const (
+	settingsDict   settingsTab = "dict"
+	settingsWebDAV settingsTab = "webdav"
+	settingsBackup settingsTab = "backup"
+)
+
+type uiPrefs struct {
+	ThemeMode         themeMode `json:"themeMode"`
+	UnitAmountPresets []float64 `json:"unitAmountPresets"`
+}
+
+const uiPrefsFileName = "ui_prefs.json"
+
+var defaultUnitAmountPresets = []float64{30, 50, 80, 100}
+
 type hardwareRow struct {
 	modelName string
 	qtyText   string
 	combo     SmartComboboxState
 }
 
-// ordersTableSource adapts []model.OrderDTO + dynamic visible categories to ui.TableSource.
+// --- Table sources ---
+
 type ordersTableSource struct {
 	orders     []model.OrderDTO
 	categories []string
@@ -78,6 +105,47 @@ func (s *ordersTableSource) Cell(row, col int) string {
 		return "-"
 	}
 	tail := hwIdx - len(s.categories)
+	switch tail {
+	case 0:
+		return strconv.Itoa(o.MachineQty)
+	case 1:
+		return formatMoney(o.UnitAmount)
+	case 2:
+		return "¥ " + formatMoney(o.TotalAmount)
+	}
+	return ""
+}
+
+type archivedSearchTableSource struct {
+	orders []model.ArchivedOrderDTO
+}
+
+func (s *archivedSearchTableSource) Len() int { return len(s.orders) }
+
+func (s *archivedSearchTableSource) Cell(row, col int) string {
+	if row < 0 || row >= len(s.orders) {
+		return ""
+	}
+	o := s.orders[row]
+	switch col {
+	case 0:
+		return o.ArchiveName
+	case 1:
+		return o.OrderDate
+	case 2:
+		return o.Salesperson
+	case 3:
+		return o.Customer
+	}
+	hwIdx := col - 4
+	cats := model.HardwareCategories
+	if hwIdx >= 0 && hwIdx < len(cats) {
+		if v := strings.TrimSpace(o.HardwareSummary[cats[hwIdx]]); v != "" {
+			return v
+		}
+		return "-"
+	}
+	tail := hwIdx - len(cats)
 	switch tail {
 	case 0:
 		return strconv.Itoa(o.MachineQty)
@@ -130,32 +198,161 @@ func (s *archivesTableSource) Cell(row, col int) string {
 	case 0:
 		return a.Name
 	case 1:
-		return a.StartDate + " ~ " + a.EndDate
+		return a.StartDate + " 至 " + a.EndDate
 	case 2:
 		return strconv.Itoa(a.OrderCount)
 	case 3:
 		return strconv.Itoa(a.TotalMachines)
 	case 4:
 		return "¥ " + formatMoney(a.TotalAmount)
+	case 5:
+		return a.ArchivedAt
 	}
 	return ""
 }
 
-// buildBookApp is the root state model for the BuildBook Viva POC.
+type dictTableSource struct {
+	rows []model.DictItemDTO
+}
+
+func (s *dictTableSource) Len() int { return len(s.rows) }
+
+func (s *dictTableSource) Cell(row, col int) string {
+	if row < 0 || row >= len(s.rows) {
+		return ""
+	}
+	it := s.rows[row]
+	switch col {
+	case 0:
+		return dictTypeDisplayName(it.DictType)
+	case 1:
+		return it.Value
+	case 2:
+		return strconv.Itoa(it.UseCount)
+	case 3:
+		return it.LastUsedAt
+	}
+	return ""
+}
+
+type backupsTableSource struct {
+	rows []model.BackupFileDTO
+}
+
+func (s *backupsTableSource) Len() int { return len(s.rows) }
+
+func (s *backupsTableSource) Cell(row, col int) string {
+	if row < 0 || row >= len(s.rows) {
+		return ""
+	}
+	bk := s.rows[row]
+	switch col {
+	case 0:
+		return bk.Name
+	case 1:
+		return formatFileSize(bk.SizeBytes)
+	case 2:
+		return bk.ModTime
+	}
+	return ""
+}
+
+type importPreviewTableSource struct {
+	rows []model.ExcelImportRowDTO
+}
+
+func (s *importPreviewTableSource) Len() int { return len(s.rows) }
+
+func (s *importPreviewTableSource) Cell(row, col int) string {
+	if row < 0 || row >= len(s.rows) {
+		return ""
+	}
+	r := s.rows[row]
+	switch col {
+	case 0:
+		return fmt.Sprintf("#%d", r.RowNumber)
+	case 1:
+		if r.OrderDate == "" {
+			return "-"
+		}
+		return r.OrderDate
+	case 2:
+		if r.Salesperson == "" {
+			return "-"
+		}
+		return r.Salesperson
+	case 3:
+		if r.Customer == "" {
+			return "-"
+		}
+		return r.Customer
+	case 4:
+		var parts []string
+		for _, cat := range model.HardwareCategories {
+			if v := strings.TrimSpace(r.HardwareSummary[cat]); v != "" {
+				parts = append(parts, cat+": "+v)
+			}
+		}
+		if len(parts) == 0 {
+			return "-"
+		}
+		return strings.Join(parts, " | ")
+	case 5:
+		return strconv.Itoa(r.MachineQty)
+	case 6:
+		return formatMoney(r.UnitAmount)
+	case 7:
+		return "¥ " + formatMoney(r.TotalAmount)
+	case 8:
+		if !r.Valid {
+			return "异常: " + strings.Join(r.Errors, "；")
+		}
+		if len(r.Warnings) > 0 {
+			return "提示: " + strings.Join(r.Warnings, "；")
+		}
+		return "正常"
+	}
+	return ""
+}
+
+func dictTypeDisplayName(dictType string) string {
+	switch dictType {
+	case model.DictTypeSalesperson:
+		return "业务"
+	case model.DictTypeCustomer:
+		return "客户"
+	default:
+		if strings.HasPrefix(dictType, "hw:") {
+			return strings.TrimPrefix(dictType, "hw:")
+		}
+		return dictType
+	}
+}
+
+// --- Root application model ---
+
 type buildBookApp struct {
-	store      *db.Store
-	orderSvc   *service.OrderService
-	archiveSvc *service.ArchiveService
-	dictSvc    *service.DictService
-	statsSvc   *service.StatsService
-	exportSvc  *service.ExportService
-	demoMode   bool
-	dbPath     string
+	store       *db.Store
+	orderSvc    *service.OrderService
+	archiveSvc  *service.ArchiveService
+	dictSvc     *service.DictService
+	templateSvc *service.TemplateService
+	exportSvc   *service.ExportService
+	importSvc   *service.ImportService
+	statsSvc    *service.StatsService
+	webdavSvc   *service.WebDAVService
+	demoMode    bool
+	dbPath      string
+	dataDir     string
+	invalidator app.Invalidator
 
 	activeTab navTab
 	themeMode themeMode
 	theme     gfx.Theme
 	toaster   ui.Toaster
+
+	autoUploadMu    sync.Mutex
+	autoUploadTimer *time.Timer
 
 	// Current orders state
 	orders            []model.OrderDTO
@@ -165,36 +362,78 @@ type buildBookApp struct {
 	filterKeyword     string
 	filterSalesperson string
 	filterCustomer    string
+	filterStartDate   string
+	filterEndDate     string
 	lastFilterKey     string
 	hideEmptyCols     bool
+	showQuickSummary  bool
 
 	orderSelection ui.Selection
 	ordersTable    ui.TableState
 	ordersSource   ordersTableSource
 
-	// Dictionary cache for SmartCombobox
+	// Dictionary cache for SmartCombobox & text parser
 	dictMap map[string][]model.DictItemDTO
 
 	// Order drawer state
-	drawerOpen        bool
-	drawerMode        drawerMode
-	editingOrderID    int64
-	formOrderDate     string
-	formSalesperson   string
-	formCustomer      string
-	formMachineQty    string
-	formUnitAmount    string
-	formError         string
-	salespersonCombo  SmartComboboxState
-	customerCombo     SmartComboboxState
-	hardwareRows      map[string][]*hardwareRow
-	unitAmountPresets []float64
+	drawerOpen             bool
+	drawerMode             drawerMode
+	editingOrderID         int64
+	formOrderDate          string
+	formSalesperson        string
+	formCustomer           string
+	formMachineQty         string
+	formUnitAmount         string
+	formError              string
+	salespersonCombo       SmartComboboxState
+	customerCombo          SmartComboboxState
+	hardwareRows           map[string][]*hardwareRow
+	unitAmountPresets      []float64
+	editingPresets         bool
+	newPresetInput         string
+	selectedTemplateIdx    int
+	lastTemplateIdx        int
+	showSaveTemplateBox    bool
+	newTemplateName        string
+	keepBasicOnContinue    bool
+	showTextParser         bool
+	rawPasteText           string
+	matchDictOnParse       bool
+	replaceHardwareOnParse bool
 
-	// Delete confirmation modal
+	// Delete order modal
 	deleteModalOpen  bool
 	deleteBatchMode  bool
 	pendingDeleteID  int64
 	pendingDeleteMsg string
+
+	// Archive dialog modal
+	archiveDialogOpen           bool
+	archiveDialogOrders         []model.OrderDTO
+	archiveDialogPreselectedIDs []int64
+	archiveScopeMode            string // "all" | "cutoff"
+	archiveCutoffDate           string
+	archiveName                 string
+	archiveUserEditedName       bool
+	archiveLastAutoKey          string
+
+	// Finance report modal
+	reportModalOpen     bool
+	reportTitle         string
+	reportText          string
+	reportTotalMachines int
+	reportGpuMachines   int
+	reportTotalAmount   float64
+	reportCopied        bool
+
+	// Excel import preview modal
+	importModalOpen   bool
+	importPreview     *model.ExcelImportPreviewDTO
+	importTargetMode  string // "active" | "archive"
+	importArchiveName string
+	importSelection   ui.Selection
+	importTable       ui.TableState
+	importSource      importPreviewTableSource
 
 	// Stats view state
 	statsScope       string
@@ -208,42 +447,206 @@ type buildBookApp struct {
 	chartVersionSeed uint32
 
 	// Archives view state
-	archives            []model.ArchiveDTO
-	archiveSummary      model.SummaryDTO
-	archivesTable       ui.TableState
-	archivesSource      archivesTableSource
-	selectedArchiveID   int64
-	archiveDetail       model.ArchiveDetailResponse
-	archiveOrdersTable  ui.TableState
-	archiveOrdersSource ordersTableSource
+	archives               []model.ArchiveDTO
+	archiveSummary         model.SummaryDTO
+	archiveSelection       ui.Selection
+	archivesTable          ui.TableState
+	archivesSource         archivesTableSource
+	selectedArchiveID      int64
+	archiveDetail          model.ArchiveDetailResponse
+	archiveOrdersTable     ui.TableState
+	archiveOrdersSource    ordersTableSource
+	archiveSearchKeyword   string
+	archiveSearchStartDate string
+	archiveSearchEndDate   string
+	archiveSearchActive    bool
+	archiveSearchOrders    []model.ArchivedOrderDTO
+	archiveSearchSummary   model.SummaryDTO
+	archiveSearchTable     ui.TableState
+	archiveSearchSource    archivedSearchTableSource
+
+	// Rename & Unarchive modals
+	renameArchiveModalOpen  bool
+	renameArchiveID         int64
+	renameArchiveName       string
+	unarchiveModalOpen      bool
+	pendingUnarchiveArchive model.ArchiveDTO
+
+	// Templates view state
+	templates               []model.TemplateDTO
+	templateDrawerOpen      bool
+	editingTemplateID       int64
+	tplFormName             string
+	tplFormDefaultUnit      string
+	tplFormError            string
+	tplHardwareRows         map[string][]*hardwareRow
+	templateDeleteModalOpen bool
+	pendingDeleteTemplate   model.TemplateDTO
+
+	// Settings view state
+	settingsSubTab   settingsTab
+	dictFilterType   string
+	dictSearchQuery  string
+	lastDictKey      string
+	dictItems        []model.DictItemDTO
+	dictTable        ui.TableState
+	dictSource       dictTableSource
+	dictEditOpen     bool
+	dictEditingItem  model.DictItemDTO
+	dictEditingValue string
+	dictSyncHistory  bool
+	dictDeleteOpen   bool
+	pendingDeleteDic model.DictItemDTO
+
+	// WebDAV state
+	webdavConfig            model.WebDAVConfigDTO
+	webdavFormEnabled       bool
+	webdavFormEndpoint      string
+	webdavFormUsername      string
+	webdavFormPassword      string
+	webdavFormRemoteDir     string
+	webdavFormAutoSync      bool
+	webdavShowPassword      bool
+	webdavPresetHint        string
+	webdavSyncing           bool
+	webdavTesting           bool
+	webdavCheckingRemote    bool
+	webdavRemoteStatus      *model.WebDAVStatusDTO
+	webdavConflictModalOpen bool
+	webdavConflictMessage   string
+	webdavConflictMeta      *model.WebDAVRemoteMeta
+	webdavPullModalOpen     bool
+
+	// Local backup state
+	autoBackups           []model.BackupFileDTO
+	backupsTable          ui.TableState
+	backupsSource         backupsTableSource
+	restoreConfirmOpen    bool
+	autoRestoreModalOpen  bool
+	pendingAutoRestoreBk  model.BackupFileDTO
 }
 
-func newBuildBookApp(store *db.Store, dbPath string, demoMode bool, initialTheme themeMode) (*buildBookApp, error) {
+func newBuildBookApp(
+	store *db.Store,
+	dbPath string,
+	demoMode bool,
+	initialTheme themeMode,
+	themeExplicit bool,
+) (*buildBookApp, error) {
 	a := &buildBookApp{
 		store:             store,
 		orderSvc:          service.NewOrderService(store),
 		archiveSvc:        service.NewArchiveService(store),
 		dictSvc:           service.NewDictService(store),
-		statsSvc:          service.NewStatsService(store),
+		templateSvc:       service.NewTemplateService(store),
 		exportSvc:         service.NewExportService(),
+		importSvc:         service.NewImportService(store),
+		statsSvc:          service.NewStatsService(store),
+		webdavSvc:         service.NewWebDAVService(store),
 		demoMode:          demoMode,
 		dbPath:            dbPath,
+		dataDir:           store.DataDir(),
 		activeTab:         tabCurrent,
 		themeMode:         initialTheme,
 		statsScope:        "active",
-		unitAmountPresets: []float64{30, 50, 80, 100},
+		settingsSubTab:    settingsDict,
+		dictFilterType:    "all",
+		dictSyncHistory:   true,
+		matchDictOnParse:  true,
+		keepBasicOnContinue: true,
+		archiveScopeMode:  "all",
+		archiveCutoffDate: todayString(),
+		importTargetMode:  "active",
+		unitAmountPresets: append([]float64(nil), defaultUnitAmountPresets...),
 		hardwareRows:      make(map[string][]*hardwareRow, len(model.HardwareCategories)),
+		tplHardwareRows:   make(map[string][]*hardwareRow, len(model.HardwareCategories)),
 	}
 	a.toaster.Position = ui.ToastTopRight
+
+	if !demoMode {
+		a.loadUIPrefs(themeExplicit)
+	}
 	a.applyTheme()
 
 	a.ordersTable.Selection = &a.orderSelection
+	a.archivesTable.Selection = &a.archiveSelection
+	a.importTable.Selection = &a.importSelection
 
 	a.resetHardwareRows()
+	a.resetTplHardwareRows()
+
 	if err := a.reloadAll(); err != nil {
 		return nil, err
 	}
+	a.loadWebDAVConfig()
 	return a, nil
+}
+
+func (a *buildBookApp) uiPrefsPath() string {
+	return filepath.Join(a.dataDir, uiPrefsFileName)
+}
+
+func (a *buildBookApp) loadUIPrefs(themeExplicit bool) {
+	raw, err := os.ReadFile(a.uiPrefsPath())
+	if err != nil {
+		return
+	}
+	var prefs uiPrefs
+	if err := json.Unmarshal(raw, &prefs); err != nil {
+		return
+	}
+	if !themeExplicit {
+		switch prefs.ThemeMode {
+		case themeLight, themeDark, themeSystem:
+			a.themeMode = prefs.ThemeMode
+		}
+	}
+	if len(prefs.UnitAmountPresets) > 0 {
+		a.unitAmountPresets = normalizePresets(prefs.UnitAmountPresets)
+	}
+}
+
+func (a *buildBookApp) saveUIPrefs() {
+	if a.demoMode {
+		return
+	}
+	prefs := uiPrefs{
+		ThemeMode:         a.themeMode,
+		UnitAmountPresets: a.unitAmountPresets,
+	}
+	data, err := json.MarshalIndent(prefs, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(a.dataDir, 0o755)
+	_ = os.WriteFile(a.uiPrefsPath(), data, 0o600)
+}
+
+func normalizePresets(list []float64) []float64 {
+	seen := make(map[float64]struct{}, len(list))
+	out := make([]float64, 0, len(list))
+	for _, v := range list {
+		r := model.RoundMoney(v)
+		if r <= 0 {
+			continue
+		}
+		if _, ok := seen[r]; ok {
+			continue
+		}
+		seen[r] = struct{}{}
+		out = append(out, r)
+	}
+	if len(out) == 0 {
+		return append([]float64(nil), defaultUnitAmountPresets...)
+	}
+	sort.Float64s(out)
+	return out
+}
+
+func (a *buildBookApp) postUI(fn func()) {
+	if !a.invalidator.Post(fn) {
+		fn()
+	}
 }
 
 func (a *buildBookApp) applyTheme() {
@@ -289,6 +692,9 @@ func (a *buildBookApp) reloadAll() error {
 	if err := a.refreshDict(); err != nil {
 		return err
 	}
+	if err := a.refreshTemplates(); err != nil {
+		return err
+	}
 	if err := a.refreshOrders(); err != nil {
 		return err
 	}
@@ -296,6 +702,9 @@ func (a *buildBookApp) reloadAll() error {
 		return err
 	}
 	if err := a.refreshArchives(); err != nil {
+		return err
+	}
+	if err := a.refreshSettingsData(); err != nil {
 		return err
 	}
 	return nil
@@ -310,28 +719,94 @@ func (a *buildBookApp) refreshDict() error {
 	return nil
 }
 
-func (a *buildBookApp) hasActiveFilter() bool {
-	return strings.TrimSpace(a.filterKeyword) != "" ||
-		strings.TrimSpace(a.filterSalesperson) != "" ||
-		strings.TrimSpace(a.filterCustomer) != ""
-}
-
-func (a *buildBookApp) currentFilterKey() string {
-	return strings.TrimSpace(a.filterKeyword) + "\x00" +
-		strings.TrimSpace(a.filterSalesperson) + "\x00" +
-		strings.TrimSpace(a.filterCustomer)
-}
-
-func (a *buildBookApp) refreshOrders() error {
-	res, err := a.orderSvc.ListActiveOrders(model.OrderFilter{
-		Keyword:     strings.TrimSpace(a.filterKeyword),
-		Salesperson: strings.TrimSpace(a.filterSalesperson),
-		Customer:    strings.TrimSpace(a.filterCustomer),
-	})
+func (a *buildBookApp) refreshTemplates() error {
+	list, err := a.templateSvc.ListTemplates()
 	if err != nil {
 		return err
 	}
-	// Capture currently checked order IDs before replacing sortedOrders.
+	a.templates = list
+	return nil
+}
+
+func (a *buildBookApp) refreshSettingsData() error {
+	if err := a.refreshDictList(); err != nil {
+		return err
+	}
+	a.refreshAutoBackups()
+	return nil
+}
+
+func (a *buildBookApp) refreshDictList() error {
+	items, err := a.dictSvc.ListDictItems(a.dictFilterType)
+	if err != nil {
+		return err
+	}
+	q := strings.ToLower(strings.TrimSpace(a.dictSearchQuery))
+	if q == "" {
+		a.dictItems = items
+	} else {
+		filtered := make([]model.DictItemDTO, 0, len(items))
+		for _, it := range items {
+			label := strings.ToLower(dictTypeDisplayName(it.DictType))
+			if strings.Contains(strings.ToLower(it.Value), q) || strings.Contains(label, q) {
+				filtered = append(filtered, it)
+			}
+		}
+		a.dictItems = filtered
+	}
+	a.dictSource.rows = a.dictItems
+	a.lastDictKey = a.currentDictKey()
+	return nil
+}
+
+func (a *buildBookApp) currentDictKey() string {
+	return a.dictFilterType + "\x00" + strings.TrimSpace(a.dictSearchQuery)
+}
+
+func (a *buildBookApp) refreshAutoBackups() {
+	list, err := a.store.ListAutoBackups()
+	if err != nil {
+		a.autoBackups = nil
+		a.backupsSource.rows = nil
+		return
+	}
+	a.autoBackups = list
+	a.backupsSource.rows = list
+}
+
+func (a *buildBookApp) hasActiveFilter() bool {
+	return strings.TrimSpace(a.filterKeyword) != "" ||
+		strings.TrimSpace(a.filterSalesperson) != "" ||
+		strings.TrimSpace(a.filterCustomer) != "" ||
+		strings.TrimSpace(a.filterStartDate) != "" ||
+		strings.TrimSpace(a.filterEndDate) != ""
+}
+
+func (a *buildBookApp) currentFilterKey() string {
+	return strings.Join([]string{
+		strings.TrimSpace(a.filterKeyword),
+		strings.TrimSpace(a.filterSalesperson),
+		strings.TrimSpace(a.filterCustomer),
+		strings.TrimSpace(a.filterStartDate),
+		strings.TrimSpace(a.filterEndDate),
+	}, "\x00")
+}
+
+func (a *buildBookApp) currentOrderFilter() model.OrderFilter {
+	return model.OrderFilter{
+		Keyword:     strings.TrimSpace(a.filterKeyword),
+		Salesperson: strings.TrimSpace(a.filterSalesperson),
+		Customer:    strings.TrimSpace(a.filterCustomer),
+		StartDate:   strings.TrimSpace(a.filterStartDate),
+		EndDate:     strings.TrimSpace(a.filterEndDate),
+	}
+}
+
+func (a *buildBookApp) refreshOrders() error {
+	res, err := a.orderSvc.ListActiveOrders(a.currentOrderFilter())
+	if err != nil {
+		return err
+	}
 	checkedIDs := make(map[int64]struct{}, a.orderSelection.Len())
 	for rowIdx := range a.orderSelection.All() {
 		if rowIdx >= 0 && rowIdx < len(a.sortedOrders) {
@@ -344,11 +819,14 @@ func (a *buildBookApp) refreshOrders() error {
 	a.lastFilterKey = a.currentFilterKey()
 	if !a.hasActiveFilter() {
 		a.totalActiveCount = res.Summary.OrderCount
+	} else {
+		if allRes, err := a.orderSvc.ListActiveOrders(model.OrderFilter{}); err == nil {
+			a.totalActiveCount = allRes.Summary.OrderCount
+		}
 	}
 
 	a.rebuildOrderTableData()
 
-	// Restore checked state using the new Source row indices.
 	a.orderSelection.Clear()
 	for i, o := range a.sortedOrders {
 		if _, ok := checkedIDs[o.ID]; ok {
@@ -463,7 +941,6 @@ func (a *buildBookApp) refreshStats() error {
 func (a *buildBookApp) syncCharts() {
 	a.chartVersionSeed++
 
-	// Salesperson bar chart
 	salesVals := make([]float32, len(a.analytics.BySalesperson))
 	salesNames := make([]string, len(a.analytics.BySalesperson))
 	for i, r := range a.analytics.BySalesperson {
@@ -498,7 +975,6 @@ func (a *buildBookApp) syncCharts() {
 		Version: a.chartVersionSeed,
 	}
 
-	// Historical archive trend bar chart
 	trendAmounts := make([]float32, len(a.analytics.Trends))
 	trendLabels := make([]string, len(a.analytics.Trends))
 	for i, t := range a.analytics.Trends {
@@ -539,6 +1015,13 @@ func (a *buildBookApp) syncCharts() {
 }
 
 func (a *buildBookApp) refreshArchives() error {
+	checkedIDs := make(map[int64]struct{}, a.archiveSelection.Len())
+	for idx := range a.archiveSelection.All() {
+		if idx >= 0 && idx < len(a.archives) {
+			checkedIDs[a.archives[idx].ID] = struct{}{}
+		}
+	}
+
 	res, err := a.archiveSvc.ListArchives()
 	if err != nil {
 		return err
@@ -546,6 +1029,13 @@ func (a *buildBookApp) refreshArchives() error {
 	a.archives = res.Archives
 	a.archiveSummary = res.Summary
 	a.archivesSource.rows = res.Archives
+
+	a.archiveSelection.Clear()
+	for i, item := range a.archives {
+		if _, ok := checkedIDs[item.ID]; ok {
+			a.archiveSelection.Add(i)
+		}
+	}
 
 	if len(a.archives) > 0 {
 		found := false
@@ -568,6 +1058,10 @@ func (a *buildBookApp) refreshArchives() error {
 		a.archiveDetail = model.ArchiveDetailResponse{}
 		a.archiveOrdersSource.orders = nil
 	}
+
+	if a.archiveSearchActive {
+		_ = a.runArchiveGlobalSearch()
+	}
 	return nil
 }
 
@@ -577,127 +1071,9 @@ func (a *buildBookApp) resetHardwareRows() {
 	}
 }
 
-func (a *buildBookApp) openDrawer(mode drawerMode, order *model.OrderDTO) {
-	a.drawerMode = mode
-	a.formError = ""
-	a.salespersonCombo = SmartComboboxState{}
-	a.customerCombo = SmartComboboxState{}
-	a.resetHardwareRows()
-
-	if order == nil {
-		a.editingOrderID = 0
-		a.formOrderDate = todayString()
-		a.formSalesperson = ""
-		a.formCustomer = ""
-		a.formMachineQty = "1"
-		a.formUnitAmount = "50"
-		a.drawerOpen = true
-		return
-	}
-
-	if mode == drawerEdit {
-		a.editingOrderID = order.ID
-		a.formOrderDate = order.OrderDate
-	} else {
-		a.editingOrderID = 0
-		a.formOrderDate = todayString()
-	}
-	a.formSalesperson = order.Salesperson
-	a.formCustomer = order.Customer
-	a.formMachineQty = strconv.Itoa(max(order.MachineQty, 1))
-	a.formUnitAmount = formatMoney(order.UnitAmount)
-	a.formUnitAmount = strings.ReplaceAll(a.formUnitAmount, ",", "")
-	a.salespersonCombo.lastText = a.formSalesperson
-	a.customerCombo.lastText = a.formCustomer
-
-	grouped := make(map[string][]*hardwareRow)
-	for _, item := range order.HardwareItems {
-		qty := max(item.Quantity, 1)
-		row := &hardwareRow{
-			modelName: item.ModelName,
-			qtyText:   strconv.Itoa(qty),
-		}
-		row.combo.lastText = item.ModelName
-		grouped[item.Category] = append(grouped[item.Category], row)
-	}
+func (a *buildBookApp) resetTplHardwareRows() {
 	for _, cat := range model.HardwareCategories {
-		if rows := grouped[cat]; len(rows) > 0 {
-			a.hardwareRows[cat] = rows
-		}
-	}
-	a.drawerOpen = true
-}
-
-func (a *buildBookApp) parsedFormTotal() (int, float64, float64) {
-	qty, err := strconv.Atoi(strings.TrimSpace(a.formMachineQty))
-	if err != nil || qty < 0 {
-		qty = 0
-	}
-	unit, err := strconv.ParseFloat(strings.TrimSpace(a.formUnitAmount), 64)
-	if err != nil || unit < 0 {
-		unit = 0
-	}
-	return qty, unit, model.RoundMoney(float64(qty) * unit)
-}
-
-func (a *buildBookApp) submitOrderForm() {
-	qty, err := strconv.Atoi(strings.TrimSpace(a.formMachineQty))
-	if err != nil || qty < 1 {
-		a.formError = "台数必须是大于等于 1 的整数"
-		return
-	}
-	unit, err := strconv.ParseFloat(strings.TrimSpace(a.formUnitAmount), 64)
-	if err != nil || unit < 0 {
-		a.formError = "单台金额必须是大于等于 0 的数字"
-		return
-	}
-
-	var items []model.HardwareItemInput
-	for _, cat := range model.HardwareCategories {
-		for _, r := range a.hardwareRows[cat] {
-			name := strings.TrimSpace(r.modelName)
-			if name == "" {
-				continue
-			}
-			itemQty, err := strconv.Atoi(strings.TrimSpace(r.qtyText))
-			if err != nil || itemQty < 1 {
-				itemQty = 1
-			}
-			items = append(items, model.HardwareItemInput{
-				Category:  cat,
-				ModelName: name,
-				Quantity:  itemQty,
-			})
-		}
-	}
-
-	req := model.SaveOrderReq{
-		OrderDate:     strings.TrimSpace(a.formOrderDate),
-		Salesperson:   strings.TrimSpace(a.formSalesperson),
-		Customer:      strings.TrimSpace(a.formCustomer),
-		MachineQty:    qty,
-		UnitAmount:    unit,
-		HardwareItems: items,
-	}
-
-	if a.drawerMode == drawerEdit && a.editingOrderID > 0 {
-		if _, err := a.orderSvc.UpdateOrder(a.editingOrderID, req); err != nil {
-			a.formError = err.Error()
-			return
-		}
-		a.toaster.Show("已更新装机单", fmt.Sprintf("%s · %s", req.Salesperson, req.Customer), ui.ToastSuccess)
-	} else {
-		if _, err := a.orderSvc.CreateOrder(req); err != nil {
-			a.formError = err.Error()
-			return
-		}
-		a.toaster.Show("已新增装机单", fmt.Sprintf("%s · %s (%d台)", req.Salesperson, req.Customer, req.MachineQty), ui.ToastSuccess)
-	}
-
-	a.drawerOpen = false
-	a.formError = ""
-	if err := a.reloadAll(); err != nil {
-		a.toaster.Show("刷新数据失败", err.Error(), ui.ToastError)
+		a.tplHardwareRows[cat] = []*hardwareRow{{qtyText: "1"}}
 	}
 }
 
@@ -706,9 +1082,10 @@ func (a *buildBookApp) exportOrdersToExcel(title string, orders []model.OrderDTO
 		a.toaster.Show("无可导出记录", "当前列表为空", ui.ToastInfo)
 		return
 	}
+	defaultName := sanitizeFileName(title) + ".xlsx"
 	savePath, err := app.SaveFile(app.SaveFileOptions{
 		Title:            "导出装机统计 Excel",
-		SuggestedName:    title + ".xlsx",
+		SuggestedName:    defaultName,
 		DefaultExtension: "xlsx",
 		Filters: []app.FileFilter{
 			{Name: "Excel 工作簿 (*.xlsx)", Pattern: "*.xlsx"},
@@ -721,9 +1098,10 @@ func (a *buildBookApp) exportOrdersToExcel(title string, orders []model.OrderDTO
 		a.toaster.Show("打开保存对话框失败", err.Error(), ui.ToastError)
 		return
 	}
-	if !strings.HasSuffix(strings.ToLower(savePath), ".xlsx") {
-		savePath += ".xlsx"
+	if strings.TrimSpace(savePath) == "" {
+		return
 	}
+	savePath = ensureXLSXExt(savePath)
 	if err := a.exportSvc.ExportOrdersToFile(title, orders, savePath); err != nil {
 		a.toaster.Show("导出 Excel 失败", err.Error(), ui.ToastError)
 		return
@@ -731,25 +1109,227 @@ func (a *buildBookApp) exportOrdersToExcel(title string, orders []model.OrderDTO
 	a.toaster.Show("Excel 导出成功", savePath, ui.ToastSuccess)
 }
 
-func (a *buildBookApp) selectedOrder() *model.OrderDTO {
-	idx := a.ordersTable.Selected()
-	if idx >= 0 && idx < len(a.sortedOrders) {
-		return &a.sortedOrders[idx]
+func (a *buildBookApp) openFinanceReportModal(title string, orders []ReportOrderLike) {
+	if len(orders) == 0 {
+		a.toaster.Show("无可汇报记录", "当前范围没有装机单", ui.ToastInfo)
+		return
+	}
+	agg := aggregateFinanceSummary(orders)
+	a.reportTitle = title
+	a.reportText = formatFinanceReportFromStats(agg.Rows, agg.TotalMachines, agg.GpuMachines, agg.TotalAmount)
+	a.reportTotalMachines = agg.TotalMachines
+	a.reportGpuMachines = agg.GpuMachines
+	a.reportTotalAmount = agg.TotalAmount
+	a.reportCopied = false
+	a.reportModalOpen = true
+}
+
+func (a *buildBookApp) openFinanceReportFromStats(title string, rows []SalespersonReportRow, totalMachines, gpuMachines int, totalAmount float64) {
+	if len(rows) == 0 {
+		a.toaster.Show("无可汇报记录", "当前统计范围暂无装机数据", ui.ToastInfo)
+		return
+	}
+	a.reportTitle = title
+	a.reportText = formatFinanceReportFromStats(rows, totalMachines, gpuMachines, totalAmount)
+	a.reportTotalMachines = totalMachines
+	a.reportGpuMachines = gpuMachines
+	a.reportTotalAmount = totalAmount
+	a.reportCopied = false
+	a.reportModalOpen = true
+}
+
+func (a *buildBookApp) openExcelImportPicker(defaultTargetMode string) {
+	paths, err := app.OpenFiles(app.OpenFileOptions{
+		Title: "选择要导入的 Excel 装机统计 (.xlsx)",
+		Filters: []app.FileFilter{
+			{Name: "Excel 工作簿 (*.xlsx)", Pattern: "*.xlsx"},
+		},
+	})
+	if err != nil {
+		if errors.Is(err, app.ErrCanceled) {
+			return
+		}
+		a.toaster.Show("打开文件选择框失败", err.Error(), ui.ToastError)
+		return
+	}
+	if len(paths) == 0 || strings.TrimSpace(paths[0]) == "" {
+		return
+	}
+	prev, err := a.importSvc.PreviewExcelFile(paths[0])
+	if err != nil {
+		a.toaster.Show("解析 Excel 失败", err.Error(), ui.ToastError)
+		return
+	}
+	a.importPreview = &prev
+	a.importSource.rows = prev.Rows
+	a.importTargetMode = defaultTargetMode
+	if a.importTargetMode != "archive" {
+		a.importTargetMode = "active"
+	}
+	a.importArchiveName = prev.SuggestedArchiveName
+	a.importSelection.Clear()
+	for i, r := range prev.Rows {
+		if r.Valid {
+			a.importSelection.Add(i)
+		}
+	}
+	a.importModalOpen = true
+}
+
+func openDirInOS(dir string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", dir)
+	case "windows":
+		cmd = exec.Command("explorer", dir)
+	default:
+		cmd = exec.Command("xdg-open", dir)
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("打开目录失败: %w", err)
 	}
 	return nil
 }
 
-func (a *buildBookApp) selectedOrderIDs() []int64 {
-	var ids []int64
-	for rowIdx := range a.orderSelection.All() {
-		if rowIdx >= 0 && rowIdx < len(a.sortedOrders) {
-			ids = append(ids, a.sortedOrders[rowIdx].ID)
-		}
+// --- WebDAV helpers ---
+
+func (a *buildBookApp) loadWebDAVConfig() {
+	cfg, err := a.webdavSvc.GetConfig()
+	if err != nil {
+		return
 	}
-	return ids
+	a.webdavConfig = cfg
+	a.webdavFormEnabled = cfg.Enabled
+	a.webdavFormEndpoint = cfg.Endpoint
+	a.webdavFormUsername = cfg.Username
+	a.webdavFormPassword = cfg.Password
+	a.webdavFormRemoteDir = cfg.RemoteDir
+	if strings.TrimSpace(a.webdavFormRemoteDir) == "" {
+		a.webdavFormRemoteDir = "BuildBook"
+	}
+	a.webdavFormAutoSync = cfg.AutoSync
 }
 
-// page declares the entire BuildBook Viva POC window.
+func (a *buildBookApp) buildWebDAVFormDTO() model.WebDAVConfigDTO {
+	dir := strings.TrimSpace(a.webdavFormRemoteDir)
+	if dir == "" {
+		dir = "BuildBook"
+	}
+	return model.WebDAVConfigDTO{
+		Enabled:   a.webdavFormEnabled,
+		Endpoint:  strings.TrimSpace(a.webdavFormEndpoint),
+		Username:  strings.TrimSpace(a.webdavFormUsername),
+		Password:  a.webdavFormPassword,
+		RemoteDir: dir,
+		AutoSync:  a.webdavFormAutoSync,
+	}
+}
+
+func (a *buildBookApp) saveWebDAVForm(silent bool) bool {
+	saved, err := a.webdavSvc.SaveConfig(a.buildWebDAVFormDTO())
+	if err != nil {
+		a.toaster.Show("保存 WebDAV 配置失败", err.Error(), ui.ToastError)
+		return false
+	}
+	a.webdavConfig = saved
+	a.webdavFormEndpoint = saved.Endpoint
+	a.webdavFormRemoteDir = saved.RemoteDir
+	if !silent {
+		a.toaster.Show("WebDAV 配置已保存", "本地独立存储在 webdav.json，拉取云端不会被覆盖", ui.ToastSuccess)
+	}
+	return true
+}
+
+func (a *buildBookApp) scheduleWebDAVAutoUpload() {
+	if !a.webdavConfig.Enabled || !a.webdavConfig.AutoSync || strings.TrimSpace(a.webdavConfig.Endpoint) == "" {
+		return
+	}
+	a.autoUploadMu.Lock()
+	defer a.autoUploadMu.Unlock()
+	if a.autoUploadTimer != nil {
+		a.autoUploadTimer.Stop()
+	}
+	a.autoUploadTimer = time.AfterFunc(1500*time.Millisecond, func() {
+		a.postUI(func() {
+			a.webdavUploadAsync(false, true)
+		})
+	})
+}
+
+func (a *buildBookApp) webdavUploadAsync(force, silent bool) {
+	if a.webdavSyncing {
+		return
+	}
+	a.webdavSyncing = true
+	go func() {
+		res, err := a.webdavSvc.Upload(force)
+		a.postUI(func() {
+			a.webdavSyncing = false
+			if err != nil {
+				title := "上传到 WebDAV 失败"
+				if silent {
+					title = "WebDAV 自动同步失败"
+				}
+				a.toaster.Show(title, err.Error(), ui.ToastError)
+				return
+			}
+			if res.Conflict {
+				a.webdavConflictMeta = res.RemoteMeta
+				a.webdavConflictMessage = res.Message
+				a.webdavConflictModalOpen = true
+				if silent {
+					a.toaster.Show("检测到云端冲突", "请在对话框中确认覆盖或改用拉取", ui.ToastInfo)
+				}
+				return
+			}
+			a.webdavConflictModalOpen = false
+			a.webdavConflictMeta = nil
+			a.webdavConflictMessage = ""
+			a.loadWebDAVConfig()
+			if res.RemoteMeta != nil {
+				a.webdavRemoteStatus = &model.WebDAVStatusDTO{
+					Connected:         true,
+					Message:           res.Message,
+					RemoteExists:      true,
+					RemoteMeta:        res.RemoteMeta,
+					LocalOrderCount:   res.RemoteMeta.OrderCount,
+					LocalArchiveCount: res.RemoteMeta.ArchiveCount,
+				}
+			}
+			if !silent {
+				a.toaster.Show("WebDAV 上传成功", res.Message, ui.ToastSuccess)
+			}
+		})
+	}()
+}
+
+func (a *buildBookApp) webdavDownloadAsync() {
+	if a.webdavSyncing {
+		return
+	}
+	a.webdavPullModalOpen = false
+	a.webdavConflictModalOpen = false
+	a.webdavConflictMeta = nil
+	a.webdavConflictMessage = ""
+	a.webdavSyncing = true
+	go func() {
+		res, err := a.webdavSvc.Download()
+		a.postUI(func() {
+			a.webdavSyncing = false
+			if err != nil {
+				a.toaster.Show("从 WebDAV 拉取失败", err.Error(), ui.ToastError)
+				return
+			}
+			a.loadWebDAVConfig()
+			_ = a.reloadAll()
+			a.toaster.Show("云端同步完成", res.Message, ui.ToastSuccess)
+		})
+	}()
+}
+
+// --- Root Page & Sidebar ---
+
 func (a *buildBookApp) page(c ui.C) {
 	if ui.Shortcut(c, ui.Primary, "n") {
 		a.activeTab = tabCurrent
@@ -767,12 +1347,29 @@ func (a *buildBookApp) page(c ui.C) {
 				a.viewStats(c)
 			case tabArchives:
 				a.viewArchives(c)
+			case tabTemplates:
+				a.viewTemplates(c)
+			case tabSettings:
+				a.viewSettings(c)
 			}
 		})
 	})
 
 	a.viewOrderDrawer(c)
 	a.viewDeleteModal(c)
+	a.viewArchiveDialog(c)
+	a.viewFinanceReportModal(c)
+	a.viewExcelImportModal(c)
+	a.viewTemplateDrawer(c)
+	a.viewTemplateDeleteModal(c)
+	a.viewArchiveRenameModal(c)
+	a.viewUnarchiveModal(c)
+	a.viewDictEditModal(c)
+	a.viewDictDeleteModal(c)
+	a.viewRestoreConfirmModal(c)
+	a.viewAutoRestoreModal(c)
+	a.viewWebDAVConflictModal(c)
+	a.viewWebDAVPullModal(c)
 	ui.Toasts(c, &a.toaster)
 }
 
@@ -800,9 +1397,9 @@ func (a *buildBookApp) viewSidebar(c ui.C) {
 					})
 				ui.Column(c).Grow(1).Gap(2).Children(func() {
 					ui.Text(c, "BuildBook").FontSize(15).Bold()
-					sub := "Viva 原生 POC"
+					sub := "服务器装机簿"
 					if a.demoMode {
-						sub = "Viva POC · 演示数据"
+						sub = "服务器装机簿 · 演示"
 					}
 					ui.Text(c, sub).FontSize(11).Muted()
 				})
@@ -819,6 +1416,8 @@ func (a *buildBookApp) viewSidebar(c ui.C) {
 					{tabCurrent, "当前统计", a.totalActiveCount},
 					{tabStats, "统计看板", 0},
 					{tabArchives, "历史归档", len(a.archives)},
+					{tabTemplates, "配置模板", len(a.templates)},
+					{tabSettings, "词库与备份", 0},
 				}
 
 				for _, item := range navItems {
@@ -844,10 +1443,15 @@ func (a *buildBookApp) viewSidebar(c ui.C) {
 					})
 					if btn.Clicked() {
 						a.activeTab = item.key
-						if item.key == tabStats {
+						switch item.key {
+						case tabStats:
 							_ = a.refreshStats()
-						} else if item.key == tabArchives {
+						case tabArchives:
 							_ = a.refreshArchives()
+						case tabTemplates:
+							_ = a.refreshTemplates()
+						case tabSettings:
+							_ = a.refreshSettingsData()
 						}
 					}
 				}
@@ -855,8 +1459,46 @@ func (a *buildBookApp) viewSidebar(c ui.C) {
 
 			ui.Divider(c).FillWidth()
 
-			// Footer: theme switcher & shortcuts
+			// Footer: Quick WebDAV Sync + theme switcher & shortcuts
 			ui.Column(c).FillWidth().Pad(12).Gap(10).Children(func() {
+				if a.webdavConfig.Enabled {
+					ui.Column(c).
+						FillWidth().
+						Pad(8).
+						Gap(6).
+						Radius(8).
+						Background(theme.Selection).
+						Border(1, theme.Border).
+						Children(func() {
+							ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
+								ui.Text(c, "WebDAV 云同步").FontSize(11).Bold().Color(theme.Primary)
+								ui.Spacer(c)
+								if a.webdavConfig.AutoSync {
+									ui.Badge(c, "自动")
+								}
+							})
+							ui.Row(c).FillWidth().Gap(6).Children(func() {
+								if ui.Button(c, "上传").Grow(1).Disabled(a.webdavSyncing).Clicked() {
+									a.webdavUploadAsync(false, false)
+								}
+								if ui.Button(c, "拉取").Outline().Grow(1).Disabled(a.webdavSyncing).Clicked() {
+									a.webdavPullModalOpen = true
+								}
+							})
+							if a.webdavConfig.LastSyncAt != "" {
+								actionText := "已拉取"
+								if a.webdavConfig.LastSyncAction == "upload" {
+									actionText = "已上传"
+								}
+								ts := a.webdavConfig.LastSyncAt
+								if len(ts) >= 16 {
+									ts = ts[5:16]
+								}
+								ui.Text(c, ts+" · "+actionText).FontSize(10).Muted().Ellipsis()
+							}
+						})
+				}
+
 				ui.Text(c, "外观主题").FontSize(11).Muted()
 				prevTheme := a.themeMode
 				ui.Choice(c, &a.themeMode, []themeMode{themeLight, themeDark, themeSystem}, func(m themeMode) string {
@@ -871,638 +1513,31 @@ func (a *buildBookApp) viewSidebar(c ui.C) {
 				})
 				if a.themeMode != prevTheme {
 					a.applyTheme()
+					a.saveUIPrefs()
 				}
-				ui.Text(c, "⌘/Ctrl + N 快速新建单据").FontSize(11).Muted()
-				ui.Text(c, "双击行编辑 · 左3列冻结").FontSize(11).Muted()
-			})
-		})
-}
-
-func (a *buildBookApp) viewCurrentOrders(c ui.C) {
-	theme := c.Theme()
-	cats := a.visibleCategories()
-	cols := a.orderTableColumns(cats)
-
-	ui.Column(c).Fill().Pad(16).Gap(12).Children(func() {
-		// Top header + KPI + primary actions
-		ui.Row(c).FillWidth().Gap(12).Items(ui.Center).Children(func() {
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, "当前统计周期").FontSize(18).Bold()
-				ui.Textf(c, "共 %d 单 · %d 台 · 合计 ¥ %s",
-					a.orderSummary.OrderCount,
-					a.orderSummary.TotalMachines,
-					formatMoney(a.orderSummary.TotalAmount),
-				).FontSize(12).Muted().Mono()
-			})
-			ui.Spacer(c)
-
-			if ui.Button(c, "导出 Excel").Outline().Clicked() {
-				title := fmt.Sprintf("装机统计（共 %d 单）", len(a.sortedOrders))
-				a.exportOrdersToExcel(title, a.sortedOrders)
-			}
-			if ui.Button(c, "+ 新建装机单").Clicked() {
-				a.openDrawer(drawerCreate, nil)
-			}
-		})
-
-		// Filter bar
-		ui.Row(c).
-			FillWidth().
-			Pad(10).
-			Gap(8).
-			Radius(10).
-			Background(theme.Card).
-			Border(1, theme.Border).
-			Items(ui.Center).
-			Children(func() {
-				ui.TextField(c, &a.filterKeyword, "关键字搜索", "搜索业务、客户或硬件型号...").Width(240)
-				ui.TextField(c, &a.filterSalesperson, "业务员筛选", "业务员").Width(120)
-				ui.TextField(c, &a.filterCustomer, "客户筛选", "客户").Width(140)
-
-				if a.currentFilterKey() != a.lastFilterKey {
-					if err := a.refreshOrders(); err != nil {
-						a.toaster.Show("筛选查询失败", err.Error(), ui.ToastError)
-					}
-				}
-
-				ui.Spacer(c)
-
-				emptyBtnLabel := "隐藏空列"
-				if a.hideEmptyCols {
-					emptyBtnLabel = fmt.Sprintf("显示全部列 (-%d)", len(model.HardwareCategories)-len(cats))
-				}
-				if ui.Button(c, emptyBtnLabel).Outline().Clicked() {
-					a.hideEmptyCols = !a.hideEmptyCols
-					a.rebuildOrderTableData()
-				}
-				if a.hasActiveFilter() {
-					if ui.Button(c, "重置筛选").Ghost().Clicked() {
-						a.filterKeyword = ""
-						a.filterSalesperson = ""
-						a.filterCustomer = ""
-						_ = a.refreshOrders()
-					}
-				}
-			})
-
-		// Selected row / batch action strip
-		checkedCount := a.orderSelection.Len()
-		selOrder := a.selectedOrder()
-		if checkedCount > 0 || selOrder != nil {
-			ui.Row(c).
-				FillWidth().
-				PadX(12).
-				PadY(8).
-				Gap(8).
-				Radius(8).
-				Background(theme.Card).
-				Border(1, theme.Border).
-				Items(ui.Center).
-				Children(func() {
-					if checkedCount > 0 {
-						ui.Textf(c, "已勾选 %d 单", checkedCount).FontSize(12).Bold().Color(theme.Primary)
-						if ui.Button(c, "批量删除").DestructiveOutline().Clicked() {
-							a.deleteBatchMode = true
-							a.pendingDeleteMsg = fmt.Sprintf("确认永久删除已勾选的 %d 条装机单？删除后不可恢复。", checkedCount)
-							a.deleteModalOpen = true
-						}
-						if ui.Button(c, "取消勾选").Ghost().Clicked() {
-							a.orderSelection.Clear()
-						}
-					} else if selOrder != nil {
-						ui.Textf(c, "当前选中：%s · %s · %s（%d台 / ¥%s）",
-							selOrder.OrderDate, selOrder.Salesperson, selOrder.Customer,
-							selOrder.MachineQty, formatMoney(selOrder.TotalAmount),
-						).FontSize(12).Ellipsis().Grow(1)
-
-						if ui.Button(c, "编辑").Outline().Clicked() {
-							a.openDrawer(drawerEdit, selOrder)
-						}
-						if ui.Button(c, "复制为新单").Outline().Clicked() {
-							a.openDrawer(drawerDuplicate, selOrder)
-						}
-						if ui.Button(c, "复制配置").Outline().Clicked() {
-							txt := formatSingleOrderText(*selOrder)
-							if err := app.SetClipboardText(txt); err != nil {
-								a.toaster.Show("复制失败", err.Error(), ui.ToastError)
-							} else {
-								a.toaster.Show("已复制到剪贴板", selOrder.Customer, ui.ToastSuccess)
-							}
-						}
-						if ui.Button(c, "删除").DestructiveOutline().Clicked() {
-							a.deleteBatchMode = false
-							a.pendingDeleteID = selOrder.ID
-							a.pendingDeleteMsg = fmt.Sprintf("确认删除 %s · %s · %s（%d台，¥%s）？",
-								selOrder.OrderDate, selOrder.Salesperson, selOrder.Customer,
-								selOrder.MachineQty, formatMoney(selOrder.TotalAmount))
-							a.deleteModalOpen = true
-						}
-					}
+				ui.Column(c).Gap(2).Children(func() {
+					ui.Text(c, "⌘/Ctrl + N 快速新建单据").FontSize(11).Muted()
+					ui.Text(c, "⌘/Ctrl + Enter 保存表单").FontSize(11).Muted()
 				})
-		}
-
-		// 16-column Data Table container
-		ui.Column(c).
-			Grow(1).
-			FillWidth().
-			Radius(10).
-			Background(theme.Card).
-			Border(1, theme.Border).
-			Clip().
-			Children(func() {
-				if len(a.sortedOrders) == 0 {
-					ui.Column(c).Grow(1).FillWidth().Justify(ui.Center).Items(ui.Center).Gap(6).Children(func() {
-						msg := "当前统计周期暂无装机记录"
-						if a.hasActiveFilter() {
-							msg = "没有符合筛选条件的装机单"
-						}
-						ui.Text(c, msg).FontSize(14).Bold()
-						ui.Text(c, "点击右上角「+ 新建装机单」或按 ⌘/Ctrl+N 开始录入").FontSize(12).Muted()
-					})
-				} else {
-					tbl := ui.Table(c, &a.ordersTable, ui.TableSpec{
-						Source:          &a.ordersSource,
-						Columns:         cols,
-						Checkboxes:      true,
-						SelectAllLabel:  "全选装机单",
-						SelectRowLabel:  "勾选装机单",
-						FrozenColumns:   3, // Checkbox + 日期 + 业务 + 客户
-						FitHeadings:     true,
-						Striped:         true,
-						RowHeight:       38,
-						FontSize:        12,
-						ScrollbarGutter: 12,
-					}).Grow(1).FillWidth()
-
-					if colIdx, ok := tbl.HeaderClicked(); ok {
-						a.ordersTable.SortBy(colIdx)
-						a.rebuildOrderTableData()
-					}
-					if tbl.DoubleClicked() {
-						if o := a.selectedOrder(); o != nil {
-							a.openDrawer(drawerEdit, o)
-						}
-					}
-				}
-
-				// Summary Footer Bar
-				ui.Divider(c).FillWidth()
-				ui.Row(c).
-					FillWidth().
-					PadX(14).
-					PadY(10).
-					Gap(16).
-					Background(theme.CardElevated).
-					Items(ui.Center).
-					Children(func() {
-						ui.Textf(c, "合计（共 %d 单）", a.orderSummary.OrderCount).FontSize(12).Bold()
-						ui.Spacer(c)
-						ui.Textf(c, "总台数：%d 台", a.orderSummary.TotalMachines).FontSize(12).Bold().Mono()
-						ui.Textf(c, "总提成：¥ %s", formatMoney(a.orderSummary.TotalAmount)).
-							FontSize(13).
-							Bold().
-							Mono().
-							Color(theme.Primary)
-					})
 			})
-	})
-}
-
-func (a *buildBookApp) viewOrderDrawer(c ui.C) {
-	theme := c.Theme()
-	title := "新建装机单"
-	switch a.drawerMode {
-	case drawerEdit:
-		title = "编辑装机单"
-	case drawerDuplicate:
-		title = "复制为新装机单"
-	}
-
-	qty, _, total := a.parsedFormTotal()
-
-	ui.Drawer(c, &a.drawerOpen, title, ui.DrawerSpec{
-		Side:        ui.DrawerRight,
-		Size:        620,
-		Description: "支持拼音首字母联想（如输入 zs 匹配张三、sx 匹配三星），可自由输入新词条",
-	}, func() {
-		ui.Scroll(c).Grow(1).FillWidth().Gap(14).Children(func() {
-			if a.formError != "" {
-				ui.Row(c).
-					FillWidth().
-					Pad(10).
-					Radius(8).
-					Background(theme.CardElevated).
-					Border(1, theme.Danger).
-					Children(func() {
-						ui.Text(c, a.formError).FontSize(12).Color(theme.Danger)
-					})
-			}
-
-			// Basic info card
-			ui.Column(c).
-				FillWidth().
-				Pad(12).
-				Gap(10).
-				Radius(10).
-				Background(theme.Card).
-				Border(1, theme.Border).
-				Children(func() {
-					ui.Text(c, "基础信息").FontSize(13).Bold()
-					ui.Row(c).FillWidth().Gap(10).Children(func() {
-						ui.Column(c).Width(150).Gap(4).Children(func() {
-							ui.Text(c, "装机日期").FontSize(11).Muted()
-							ui.TextField(c, &a.formOrderDate, "装机日期", "YYYY-MM-DD").FillWidth()
-						})
-						ui.Column(c).Grow(1).Gap(4).Children(func() {
-							ui.Text(c, "业务员 (支持拼音联想)").FontSize(11).Muted()
-							SmartCombobox(
-								c,
-								&a.salespersonCombo,
-								&a.formSalesperson,
-								"业务员",
-								"输入姓名或拼音首字母如 zs",
-								a.dictMap[model.DictTypeSalesperson],
-								0,
-							)
-						})
-					})
-
-					ui.Column(c).FillWidth().Gap(4).Children(func() {
-						ui.Text(c, "客户名称 (支持拼音联想)").FontSize(11).Muted()
-						SmartCombobox(
-							c,
-							&a.customerCombo,
-							&a.formCustomer,
-							"客户",
-							"输入客户名或拼音首字母如 xy",
-							a.dictMap[model.DictTypeCustomer],
-							0,
-						)
-					})
-
-					ui.Row(c).FillWidth().Gap(10).Items(ui.Center).Children(func() {
-						ui.Column(c).Width(100).Gap(4).Children(func() {
-							ui.Text(c, "装机台数").FontSize(11).Muted()
-							ui.TextField(c, &a.formMachineQty, "装机台数", "1").FillWidth()
-						})
-						ui.Column(c).Width(130).Gap(4).Children(func() {
-							ui.Text(c, "单台提成 (¥)").FontSize(11).Muted()
-							ui.TextField(c, &a.formUnitAmount, "单台金额", "50").FillWidth()
-						})
-						ui.Column(c).Grow(1).Gap(4).Children(func() {
-							ui.Text(c, "快捷金额档位").FontSize(11).Muted()
-							ui.Row(c).Gap(6).Children(func() {
-								for _, preset := range a.unitAmountPresets {
-									p := preset
-									if ui.Button(c, "¥"+formatMoney(p)).Outline().Clicked() {
-										a.formUnitAmount = strings.ReplaceAll(formatMoney(p), ",", "")
-									}
-								}
-							})
-						})
-					})
-
-					ui.Row(c).FillWidth().PadTop(4).Items(ui.Center).Children(func() {
-						ui.Textf(c, "实时汇总：%d 台", qty).FontSize(12).Muted()
-						ui.Spacer(c)
-						ui.Textf(c, "预计提成 ¥ %s", formatMoney(total)).FontSize(15).Bold().Mono().Color(theme.Primary)
-					})
-				})
-
-			// Hardware configuration rows
-			ui.Column(c).
-				FillWidth().
-				Pad(12).
-				Gap(10).
-				Radius(10).
-				Background(theme.Card).
-				Border(1, theme.Border).
-				Children(func() {
-					ui.Text(c, "硬件配置明细（支持多型号组合与拼音联想）").FontSize(13).Bold()
-					for _, cat := range model.HardwareCategories {
-						category := cat
-						c.Key(category)
-						rows := a.hardwareRows[category]
-						dictItems := a.dictMap[model.HardwareDictType(category)]
-
-						ui.Column(c).FillWidth().Gap(6).Children(func() {
-							ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
-								ui.Text(c, category).FontSize(12).Bold()
-								ui.Spacer(c)
-								if ui.Button(c, "+ 添加"+category).Ghost().Clicked() {
-									a.hardwareRows[category] = append(a.hardwareRows[category], &hardwareRow{qtyText: "1"})
-								}
-							})
-
-							for idx := 0; idx < len(rows); idx++ {
-								row := rows[idx]
-								c.KeyInt(idx)
-								removeThis := false
-								ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
-									ui.Column(c).Grow(1).Children(func() {
-										SmartCombobox(
-											c,
-											&row.combo,
-											&row.modelName,
-											category+"型号",
-											"输入"+category+"型号或拼音如 sx / intel",
-											dictItems,
-											0,
-										)
-									})
-									ui.Text(c, "×").FontSize(12).Muted()
-									ui.TextField(c, &row.qtyText, category+"数量", "1").Width(54)
-									if len(rows) > 1 {
-										if ui.Button(c, "删").Ghost().Color(theme.Danger).Clicked() {
-											removeThis = true
-										}
-									}
-								})
-								if removeThis {
-									a.hardwareRows[category] = append(rows[:idx], rows[idx+1:]...)
-									break
-								}
-							}
-						})
-					}
-				})
 		})
-	}, func() {
-		if ui.Button(c, "取消").Outline().Clicked() {
-			a.drawerOpen = false
-		}
-		saveLabel := "保存装机单"
-		if a.drawerMode == drawerEdit {
-			saveLabel = "保存修改"
-		}
-		if ui.Button(c, saveLabel).Clicked() {
-			a.submitOrderForm()
-		}
-	})
-}
-
-func (a *buildBookApp) viewDeleteModal(c ui.C) {
-	ui.Modal(c, &a.deleteModalOpen, "确认删除装机单？", ui.ModalSpec{
-		Description: a.pendingDeleteMsg,
-		Width:       420,
-	}, nil, func() {
-		if ui.Button(c, "取消").Outline().Clicked() {
-			a.deleteModalOpen = false
-		}
-		if ui.Button(c, "确认删除").Destructive().Clicked() {
-			var err error
-			if a.deleteBatchMode {
-				ids := a.selectedOrderIDs()
-				_, err = a.orderSvc.DeleteOrdersBatch(ids)
-				if err == nil {
-					a.orderSelection.Clear()
-				}
-			} else {
-				err = a.orderSvc.DeleteOrder(a.pendingDeleteID)
-			}
-			a.deleteModalOpen = false
-			if err != nil {
-				a.toaster.Show("删除失败", err.Error(), ui.ToastError)
-				return
-			}
-			a.toaster.Show("已删除装机单", "", ui.ToastSuccess)
-			_ = a.reloadAll()
-		}
-	})
-}
-
-func (a *buildBookApp) viewStats(c ui.C) {
-	theme := c.Theme()
-	ui.Scroll(c).Fill().Pad(16).Gap(14).Children(func() {
-		// Header & Scope Switcher
-		ui.Row(c).FillWidth().Items(ui.Center).Gap(12).Children(func() {
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, "业务与客户统计看板").FontSize(18).Bold()
-				ui.Text(c, "使用 Viva 原生 GPU 柱状图 (ui/chart.Bar) 渲染业务汇总与历史周期走势").FontSize(12).Muted()
-			})
-			ui.Spacer(c)
-
-			prevScope := a.statsScope
-			ui.Choice(c, &a.statsScope, []string{"active", "archived", "all"}, func(s string) string {
-				switch s {
-				case "active":
-					return "当前未归档"
-				case "archived":
-					return "历史已归档"
-				default:
-					return "全部累计"
-				}
-			})
-			if a.statsScope != prevScope {
-				_ = a.refreshStats()
-			}
-		})
-
-		// 4 KPI Cards
-		ui.Row(c).FillWidth().Gap(12).Children(func() {
-			a.kpiCard(c, "总单数", fmt.Sprintf("%d 单", a.analytics.Summary.OrderCount), theme.Foreground)
-			a.kpiCard(c, "总装配台数", fmt.Sprintf("%d 台", a.analytics.Summary.TotalMachines), theme.Foreground)
-			a.kpiCard(c, "含 GPU 机型台数", fmt.Sprintf("%d 台", a.analytics.GpuMachines), theme.Chart[1])
-			a.kpiCard(c, "总提成金额", "¥ "+formatMoney(a.analytics.Summary.TotalAmount), theme.Primary)
-		})
-
-		// Native GPU Bar Charts side-by-side
-		ui.Row(c).FillWidth().Gap(12).Children(func() {
-			ui.Column(c).
-				Grow(1).
-				Pad(14).
-				Gap(8).
-				Radius(10).
-				Background(theme.Card).
-				Border(1, theme.Border).
-				Children(func() {
-					ui.Text(c, "按业务员提成金额分布 (GPU BarChart)").FontSize(13).Bold()
-					if len(a.analytics.BySalesperson) == 0 {
-						ui.Text(c, "当前范围暂无数据").FontSize(12).Muted()
-					} else {
-						chart.Bar(c, "按业务员提成金额", &a.salesChart).FillWidth().Height(220)
-					}
-				})
-
-			ui.Column(c).
-				Grow(1).
-				Pad(14).
-				Gap(8).
-				Radius(10).
-				Background(theme.Card).
-				Border(1, theme.Border).
-				Children(func() {
-					ui.Text(c, "历史归档周期金额走势 (GPU BarChart)").FontSize(13).Bold()
-					if len(a.analytics.Trends) == 0 {
-						ui.Text(c, "暂无历史归档周期数据").FontSize(12).Muted()
-					} else {
-						chart.Bar(c, "历史归档周期走势", &a.trendChart).FillWidth().Height(220)
-					}
-				})
-		})
-
-		// Breakdown Tables side-by-side
-		statCols := []ui.TableColumn{
-			{Title: "名称", Width: 140},
-			{Title: "单数", Width: 64, Alignment: style.TableAlignRight},
-			{Title: "总台数", Width: 72, Alignment: style.TableAlignRight},
-			{Title: "GPU台数", Width: 78, Alignment: style.TableAlignRight},
-			{Title: "总金额", Alignment: style.TableAlignRight},
-		}
-		ui.Row(c).FillWidth().Gap(12).Children(func() {
-			ui.Column(c).
-				Grow(1).
-				Pad(14).
-				Gap(8).
-				Radius(10).
-				Background(theme.Card).
-				Border(1, theme.Border).
-				Children(func() {
-					ui.Text(c, "按业务员汇总明细").FontSize(13).Bold()
-					ui.Table(c, &a.salesTable, ui.TableSpec{
-						Source:    &a.salesSource,
-						Columns:   statCols,
-						Striped:   true,
-						RowHeight: 34,
-						FontSize:  12,
-					}).FillWidth().Height(210)
-				})
-
-			ui.Column(c).
-				Grow(1).
-				Pad(14).
-				Gap(8).
-				Radius(10).
-				Background(theme.Card).
-				Border(1, theme.Border).
-				Children(func() {
-					ui.Text(c, "按客户汇总明细").FontSize(13).Bold()
-					ui.Table(c, &a.customerTable, ui.TableSpec{
-						Source:    &a.customerSource,
-						Columns:   statCols,
-						Striped:   true,
-						RowHeight: 34,
-						FontSize:  12,
-					}).FillWidth().Height(210)
-				})
-		})
-	})
-}
-
-func (a *buildBookApp) kpiCard(c ui.C, label, value string, accent gfx.Color) {
-	theme := c.Theme()
-	ui.Column(c).
-		Grow(1).
-		Pad(14).
-		Gap(6).
-		Radius(10).
-		Background(theme.Card).
-		Border(1, theme.Border).
-		Children(func() {
-			ui.Text(c, label).FontSize(12).Muted()
-			ui.Text(c, value).FontSize(22).Bold().Mono().Color(accent)
-		})
-}
-
-func (a *buildBookApp) viewArchives(c ui.C) {
-	theme := c.Theme()
-	ui.Column(c).Fill().Pad(16).Gap(12).Children(func() {
-		ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, "历史归档批次").FontSize(18).Bold()
-				ui.Textf(c, "共 %d 个批次 · 累计 %d 单 · %d 台 · ¥ %s",
-					len(a.archives),
-					a.archiveSummary.OrderCount,
-					a.archiveSummary.TotalMachines,
-					formatMoney(a.archiveSummary.TotalAmount),
-				).FontSize(12).Muted().Mono()
-			})
-			ui.Spacer(c)
-			if len(a.archiveDetail.Orders) > 0 {
-				if ui.Button(c, "导出选中批次 Excel").Outline().Clicked() {
-					a.exportOrdersToExcel(a.archiveDetail.Archive.Name, a.archiveDetail.Orders)
-				}
-			}
-		})
-
-		// Top: Archive batch list
-		ui.Column(c).
-			FillWidth().
-			Height(210).
-			Radius(10).
-			Background(theme.Card).
-			Border(1, theme.Border).
-			Clip().
-			Children(func() {
-				ui.Table(c, &a.archivesTable, ui.TableSpec{
-					Source: &a.archivesSource,
-					Columns: []ui.TableColumn{
-						{Title: "归档批次名称", Width: 240},
-						{Title: "日期范围", Width: 220},
-						{Title: "单数", Width: 80, Alignment: style.TableAlignRight},
-						{Title: "总台数", Width: 90, Alignment: style.TableAlignRight},
-						{Title: "结算总金额", Alignment: style.TableAlignRight},
-					},
-					Striped:   true,
-					RowHeight: 36,
-					FontSize:  12,
-				}).Fill()
-
-				if sel := a.archivesTable.Selected(); sel >= 0 && sel < len(a.archives) {
-					if a.archives[sel].ID != a.selectedArchiveID {
-						a.selectedArchiveID = a.archives[sel].ID
-						if detail, err := a.archiveSvc.GetArchiveOrders(a.selectedArchiveID); err == nil {
-							a.archiveDetail = detail
-							a.archiveOrdersSource.orders = detail.Orders
-							a.archiveOrdersSource.categories = model.HardwareCategories
-						}
-					}
-				}
-			})
-
-		// Bottom: Selected archive orders preview
-		ui.Column(c).
-			Grow(1).
-			FillWidth().
-			Radius(10).
-			Background(theme.Card).
-			Border(1, theme.Border).
-			Clip().
-			Children(func() {
-				ui.Row(c).FillWidth().PadX(14).PadY(10).Items(ui.Center).Children(func() {
-					header := "归档明细预览"
-					if a.archiveDetail.Archive.Name != "" {
-						header = "归档明细：" + a.archiveDetail.Archive.Name
-					}
-					ui.Text(c, header).FontSize(13).Bold()
-					ui.Spacer(c)
-					ui.Textf(c, "%d 单", len(a.archiveDetail.Orders)).FontSize(12).Muted()
-				})
-				ui.Divider(c).FillWidth()
-				ui.Table(c, &a.archiveOrdersTable, ui.TableSpec{
-					Source:          &a.archiveOrdersSource,
-					Columns:         a.orderTableColumns(model.HardwareCategories),
-					FrozenColumns:   3,
-					FitHeadings:     true,
-					Striped:         true,
-					RowHeight:       36,
-					FontSize:        12,
-					ScrollbarGutter: 12,
-				}).Grow(1).FillWidth()
-			})
-	})
 }
 
 func newAppConfig(m *buildBookApp) app.Config {
+	title := "BuildBook 装机簿"
+	if m.demoMode {
+		title = "BuildBook 装机簿 (演示数据)"
+	}
 	page := ui.NewPage(ui.PageConfig{
 		View:  m.page,
 		Theme: &m.theme,
 	})
 	return ui.Configure(page, app.Config{
-		Title:     "BuildBook 装机簿 (Viva POC)",
-		Width:     1380,
-		Height:    840,
-		MinWidth:  1020,
-		MinHeight: 640,
+		Title:       title,
+		Width:       1380,
+		Height:      840,
+		MinWidth:    1080,
+		MinHeight:   680,
+		Invalidator: &m.invalidator,
 	})
 }
