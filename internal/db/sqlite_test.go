@@ -141,3 +141,61 @@ func TestAutoBackupAndPruning(t *testing.T) {
 		t.Fatalf("unexpected backup metadata: %+v", backups[0])
 	}
 }
+
+func TestOpenMigratesLegacyOrdersTable(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "legacy.db")
+	legacyConn, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open legacy db: %v", err)
+	}
+	legacySchema := `
+CREATE TABLE archives (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    name           TEXT NOT NULL,
+    start_date     TEXT NOT NULL,
+    end_date       TEXT NOT NULL,
+    order_count    INTEGER NOT NULL DEFAULT 0,
+    total_machines INTEGER NOT NULL DEFAULT 0,
+    total_amount   REAL NOT NULL DEFAULT 0,
+    archived_at    DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE assembly_orders (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    archive_id   INTEGER REFERENCES archives(id) ON DELETE SET NULL,
+    order_date   TEXT NOT NULL,
+    salesperson  TEXT NOT NULL,
+    customer     TEXT NOT NULL,
+    machine_qty  INTEGER NOT NULL DEFAULT 1,
+    unit_amount  REAL NOT NULL DEFAULT 0,
+    total_amount REAL NOT NULL DEFAULT 0,
+    created_at   DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at   DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+INSERT INTO assembly_orders (order_date, salesperson, customer, machine_qty, unit_amount, total_amount)
+VALUES ('2026-11-01', '张三', '旧客户', 2, 50, 100);
+`
+	if _, err := legacyConn.Exec(legacySchema); err != nil {
+		_ = legacyConn.Close()
+		t.Fatalf("exec legacy schema: %v", err)
+	}
+	_ = legacyConn.Close()
+
+	store, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open legacy db failed: %v", err)
+	}
+	defer store.Close()
+
+	var sp, cust, op, sysName string
+	var qty int
+	if err := store.WithRead(func(conn *sql.DB) error {
+		return conn.QueryRow(
+			`SELECT salesperson, customer, operator, system_name, machine_qty FROM assembly_orders LIMIT 1`,
+		).Scan(&sp, &cust, &op, &sysName, &qty)
+	}); err != nil {
+		t.Fatalf("query migrated row failed: %v", err)
+	}
+	if sp != "张三" || cust != "旧客户" || op != "" || sysName != "" || qty != 2 {
+		t.Fatalf("unexpected migrated row: sp=%q cust=%q op=%q sys=%q qty=%d", sp, cust, op, sysName, qty)
+	}
+}

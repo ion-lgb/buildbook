@@ -24,6 +24,8 @@ func seedDemoData(orderSvc *service.OrderService, archiveSvc *service.ArchiveSer
 					OrderDate:   "2026-09-08",
 					Salesperson: "张三",
 					Customer:    "星云智算",
+					Operator:    "小陈",
+					System:      "Ubuntu 22.04",
 					MachineQty:  4,
 					UnitAmount:  80,
 					HardwareItems: []model.HardwareItemInput{
@@ -40,6 +42,8 @@ func seedDemoData(orderSvc *service.OrderService, archiveSvc *service.ArchiveSer
 					OrderDate:   "2026-09-19",
 					Salesperson: "李四",
 					Customer:    "华东云数",
+					Operator:    "小周",
+					System:      "CentOS 7.9",
 					MachineQty:  6,
 					UnitAmount:  50,
 					HardwareItems: []model.HardwareItemInput{
@@ -60,6 +64,8 @@ func seedDemoData(orderSvc *service.OrderService, archiveSvc *service.ArchiveSer
 					OrderDate:   "2026-10-06",
 					Salesperson: "张三",
 					Customer:    "深蓝实验室",
+					Operator:    "小陈",
+					System:      "Ubuntu 22.04",
 					MachineQty:  5,
 					UnitAmount:  100,
 					HardwareItems: []model.HardwareItemInput{
@@ -77,6 +83,8 @@ func seedDemoData(orderSvc *service.OrderService, archiveSvc *service.ArchiveSer
 					OrderDate:   "2026-10-22",
 					Salesperson: "王五",
 					Customer:    "极光存储",
+					Operator:    "小周",
+					System:      "Windows Server 2022",
 					MachineQty:  8,
 					UnitAmount:  50,
 					HardwareItems: []model.HardwareItemInput{
@@ -98,6 +106,8 @@ func seedDemoData(orderSvc *service.OrderService, archiveSvc *service.ArchiveSer
 					OrderDate:   "2026-11-11",
 					Salesperson: "李四",
 					Customer:    "星云智算",
+					Operator:    "小陈",
+					System:      "Ubuntu 22.04",
 					MachineQty:  6,
 					UnitAmount:  100,
 					HardwareItems: []model.HardwareItemInput{
@@ -114,6 +124,8 @@ func seedDemoData(orderSvc *service.OrderService, archiveSvc *service.ArchiveSer
 					OrderDate:   "2026-11-26",
 					Salesperson: "赵六",
 					Customer:    "启明星科技",
+					Operator:    "小周",
+					System:      "ESXi 8.0",
 					MachineQty:  5,
 					UnitAmount:  60,
 					HardwareItems: []model.HardwareItemInput{
@@ -147,6 +159,8 @@ func seedDemoData(orderSvc *service.OrderService, archiveSvc *service.ArchiveSer
 			OrderDate:   "2026-12-01",
 			Salesperson: "张三",
 			Customer:    "星云智算",
+			Operator:    "小陈",
+			System:      "Ubuntu 22.04",
 			MachineQty:  3,
 			UnitAmount:  100,
 			HardwareItems: []model.HardwareItemInput{
@@ -166,6 +180,8 @@ func seedDemoData(orderSvc *service.OrderService, archiveSvc *service.ArchiveSer
 			OrderDate:   "2026-12-02",
 			Salesperson: "李四",
 			Customer:    "极光存储",
+			Operator:    "小周",
+			System:      "Windows Server 2022",
 			MachineQty:  5,
 			UnitAmount:  50,
 			HardwareItems: []model.HardwareItemInput{
@@ -183,6 +199,8 @@ func seedDemoData(orderSvc *service.OrderService, archiveSvc *service.ArchiveSer
 			OrderDate:   "2026-12-04",
 			Salesperson: "王五",
 			Customer:    "深蓝实验室",
+			Operator:    "小陈",
+			System:      "ESXi 8.0",
 			MachineQty:  2,
 			UnitAmount:  80,
 			HardwareItems: []model.HardwareItemInput{
@@ -200,6 +218,8 @@ func seedDemoData(orderSvc *service.OrderService, archiveSvc *service.ArchiveSer
 			OrderDate:   "2026-12-05",
 			Salesperson: "张三",
 			Customer:    "华东云数",
+			Operator:    "小周",
+			System:      "无系统",
 			MachineQty:  4,
 			UnitAmount:  50,
 			HardwareItems: []model.HardwareItemInput{
@@ -216,6 +236,8 @@ func seedDemoData(orderSvc *service.OrderService, archiveSvc *service.ArchiveSer
 			OrderDate:   "2026-12-07",
 			Salesperson: "赵六",
 			Customer:    "启明星科技",
+			Operator:    "小陈",
+			System:      "Ubuntu 22.04",
 			MachineQty:  2,
 			UnitAmount:  100,
 			HardwareItems: []model.HardwareItemInput{

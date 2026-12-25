@@ -158,6 +158,20 @@ func syncOrderValueTx(tx *sql.Tx, dictType, oldValue, newValue string) error {
 		); err != nil {
 			return fmt.Errorf("sync customer in orders: %w", err)
 		}
+	case dictType == model.DictTypeOperator:
+		if _, err := tx.Exec(
+			`UPDATE assembly_orders SET operator = ?, updated_at = CURRENT_TIMESTAMP WHERE operator = ?`,
+			newValue, oldValue,
+		); err != nil {
+			return fmt.Errorf("sync operator in orders: %w", err)
+		}
+	case dictType == model.DictTypeSystem:
+		if _, err := tx.Exec(
+			`UPDATE assembly_orders SET system_name = ?, updated_at = CURRENT_TIMESTAMP WHERE system_name = ?`,
+			newValue, oldValue,
+		); err != nil {
+			return fmt.Errorf("sync system in orders: %w", err)
+		}
 	case strings.HasPrefix(dictType, "hw:"):
 		category := strings.TrimPrefix(dictType, "hw:")
 		if _, err := tx.Exec(

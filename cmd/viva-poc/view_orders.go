@@ -18,9 +18,10 @@ type quickStatPill struct {
 	amount   float64
 }
 
-func (a *buildBookApp) computeQuickGroupStats() (sales, customers []quickStatPill) {
+func (a *buildBookApp) computeQuickGroupStats() (sales, customers, operators []quickStatPill) {
 	bySales := make(map[string]*quickStatPill)
 	byCust := make(map[string]*quickStatPill)
+	byOp := make(map[string]*quickStatPill)
 
 	for _, o := range a.orders {
 		sp := strings.TrimSpace(o.Salesperson)
@@ -44,6 +45,17 @@ func (a *buildBookApp) computeQuickGroupStats() (sales, customers []quickStatPil
 		} else {
 			byCust[cust] = &quickStatPill{name: cust, machines: o.MachineQty, amount: model.RoundMoney(o.TotalAmount)}
 		}
+
+		op := strings.TrimSpace(o.Operator)
+		if op == "" {
+			op = "未填写"
+		}
+		if e, ok := byOp[op]; ok {
+			e.machines += o.MachineQty
+			e.amount = model.RoundMoney(e.amount + o.TotalAmount)
+		} else {
+			byOp[op] = &quickStatPill{name: op, machines: o.MachineQty, amount: model.RoundMoney(o.TotalAmount)}
+		}
 	}
 
 	sales = make([]quickStatPill, 0, len(bySales))
@@ -57,7 +69,13 @@ func (a *buildBookApp) computeQuickGroupStats() (sales, customers []quickStatPil
 		customers = append(customers, *v)
 	}
 	sort.Slice(customers, func(i, j int) bool { return customers[i].amount > customers[j].amount })
-	return sales, customers
+
+	operators = make([]quickStatPill, 0, len(byOp))
+	for _, v := range byOp {
+		operators = append(operators, *v)
+	}
+	sort.Slice(operators, func(i, j int) bool { return operators[i].amount > operators[j].amount })
+	return sales, customers, operators
 }
 
 func (a *buildBookApp) selectedOrder() *model.OrderDTO {
@@ -158,9 +176,11 @@ func (a *buildBookApp) viewCurrentOrders(c ui.C) {
 			Border(1, theme.Border).
 			Items(ui.Center).
 			Children(func() {
-				ui.TextField(c, &a.filterKeyword, "关键字搜索", "搜索业务/客户/硬件型号...").Width(210)
-				ui.TextField(c, &a.filterSalesperson, "业务员筛选", "业务员").Width(100)
-				ui.TextField(c, &a.filterCustomer, "客户筛选", "客户").Width(120)
+				ui.TextField(c, &a.filterKeyword, "关键字搜索", "搜索业务/客户/操作员/系统/型号...").Width(220)
+				ui.TextField(c, &a.filterSalesperson, "业务员筛选", "业务员").Width(92)
+				ui.TextField(c, &a.filterCustomer, "客户筛选", "客户").Width(108)
+				ui.TextField(c, &a.filterOperator, "操作员筛选", "操作员").Width(92)
+				ui.TextField(c, &a.filterSystem, "系统筛选", "系统").Width(104)
 				ui.Text(c, "日期").FontSize(11).Muted()
 				ui.TextField(c, &a.filterStartDate, "开始日期", "YYYY-MM-DD").Width(112)
 				ui.Text(c, "至").FontSize(11).Muted()
@@ -200,6 +220,8 @@ func (a *buildBookApp) viewCurrentOrders(c ui.C) {
 						a.filterKeyword = ""
 						a.filterSalesperson = ""
 						a.filterCustomer = ""
+						a.filterOperator = ""
+						a.filterSystem = ""
 						a.filterStartDate = ""
 						a.filterEndDate = ""
 						_ = a.refreshOrders()
@@ -209,7 +231,7 @@ func (a *buildBookApp) viewCurrentOrders(c ui.C) {
 
 		// Collapsible Quick Summary Strip
 		if a.showQuickSummary && len(a.orders) > 0 {
-			salesPills, custPills := a.computeQuickGroupStats()
+			salesPills, custPills, opPills := a.computeQuickGroupStats()
 			ui.Column(c).
 				FillWidth().
 				PadX(12).
@@ -258,6 +280,28 @@ func (a *buildBookApp) viewCurrentOrders(c ui.C) {
 									a.filterCustomer = ""
 								} else {
 									a.filterCustomer = p.name
+								}
+								_ = a.refreshOrders()
+							}
+						}
+					})
+					ui.Flow(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
+						ui.Text(c, "按操作员：").FontSize(11).Bold().Muted()
+						for _, op := range opPills {
+							p := op
+							c.Key("op:" + p.name)
+							label := fmt.Sprintf("%s · %d台 · ¥%s", p.name, p.machines, formatMoney(p.amount))
+							btn := ui.Button(c, label)
+							if strings.TrimSpace(a.filterOperator) == p.name {
+								btn.Tooltip("点击取消按此操作员筛选")
+							} else {
+								btn.Outline()
+							}
+							if btn.Clicked() {
+								if strings.TrimSpace(a.filterOperator) == p.name {
+									a.filterOperator = ""
+								} else {
+									a.filterOperator = p.name
 								}
 								_ = a.refreshOrders()
 							}
@@ -426,6 +470,8 @@ func (a *buildBookApp) openDrawer(mode drawerMode, order *model.OrderDTO) {
 	a.formError = ""
 	a.salespersonCombo = SmartComboboxState{}
 	a.customerCombo = SmartComboboxState{}
+	a.operatorCombo = SmartComboboxState{}
+	a.systemCombo = SmartComboboxState{}
 	a.selectedTemplateIdx = 0
 	a.lastTemplateIdx = 0
 	a.showSaveTemplateBox = false
@@ -434,6 +480,10 @@ func (a *buildBookApp) openDrawer(mode drawerMode, order *model.OrderDTO) {
 	a.rawPasteText = ""
 	a.editingPresets = false
 	a.newPresetInput = ""
+	a.editingOperators = false
+	a.newOperatorInput = ""
+	a.editingSystems = false
+	a.newSystemInput = ""
 	a.resetHardwareRows()
 
 	if order == nil {
@@ -441,6 +491,10 @@ func (a *buildBookApp) openDrawer(mode drawerMode, order *model.OrderDTO) {
 		a.formOrderDate = todayString()
 		a.formSalesperson = ""
 		a.formCustomer = ""
+		a.formOperator = a.defaultOperator
+		a.formSystem = ""
+		a.operatorCombo.lastText = a.formOperator
+		a.systemCombo.lastText = ""
 		a.formMachineQty = "1"
 		a.formUnitAmount = "0"
 		a.drawerOpen = true
@@ -456,10 +510,17 @@ func (a *buildBookApp) openDrawer(mode drawerMode, order *model.OrderDTO) {
 	}
 	a.formSalesperson = order.Salesperson
 	a.formCustomer = order.Customer
+	a.formOperator = order.Operator
+	if mode == drawerDuplicate && strings.TrimSpace(a.formOperator) == "" {
+		a.formOperator = a.defaultOperator
+	}
+	a.formSystem = order.System
 	a.formMachineQty = strconv.Itoa(max(order.MachineQty, 1))
 	a.formUnitAmount = strings.ReplaceAll(formatMoney(order.UnitAmount), ",", "")
 	a.salespersonCombo.lastText = a.formSalesperson
 	a.customerCombo.lastText = a.formCustomer
+	a.operatorCombo.lastText = a.formOperator
+	a.systemCombo.lastText = a.formSystem
 
 	grouped := make(map[string][]*hardwareRow)
 	for _, item := range order.HardwareItems {
@@ -619,6 +680,8 @@ func (a *buildBookApp) submitOrderForm(continueNext bool) {
 		OrderDate:     strings.TrimSpace(a.formOrderDate),
 		Salesperson:   strings.TrimSpace(a.formSalesperson),
 		Customer:      strings.TrimSpace(a.formCustomer),
+		Operator:      strings.TrimSpace(a.formOperator),
+		System:        strings.TrimSpace(a.formSystem),
 		MachineQty:    qty,
 		UnitAmount:    unit,
 		HardwareItems: a.collectOrderHardwareInputs(),
@@ -648,9 +711,13 @@ func (a *buildBookApp) submitOrderForm(continueNext bool) {
 				a.formOrderDate = todayString()
 				a.formSalesperson = ""
 				a.formCustomer = ""
+				a.formOperator = a.defaultOperator
+				a.formSystem = ""
 				a.formUnitAmount = "0"
 				a.salespersonCombo = SmartComboboxState{}
 				a.customerCombo = SmartComboboxState{}
+				a.operatorCombo = SmartComboboxState{lastText: a.formOperator}
+				a.systemCombo = SmartComboboxState{}
 			}
 		} else {
 			a.drawerOpen = false
@@ -708,8 +775,10 @@ func (a *buildBookApp) viewOrderDrawer(c ui.C) {
 	qty, _, total := a.parsedFormTotal()
 
 	ui.Drawer(c, &a.drawerOpen, title, ui.DrawerSpec{
-		Side:        ui.DrawerRight,
-		Size:        680,
+		Side: ui.DrawerRight,
+		Size: 680,
+		// Viva v0.6.12's modal TrapFocus blocks hits and scroll inside non-modal ui.Popover children.
+		NonModal:    true,
 		Description: "支持拼音联想（如 zs -> 张三）、配置模板导入与粘贴文本自动识别",
 	}, func() {
 		bodyCol := ui.Column(c).Grow(1).FillWidth().Gap(10)
@@ -870,40 +939,213 @@ func (a *buildBookApp) viewOrderDrawer(c ui.C) {
 					Border(1, theme.Border).
 					Children(func() {
 						ui.Text(c, "基础信息").FontSize(13).Bold()
-						ui.Row(c).FillWidth().Gap(10).Children(func() {
-							ui.Column(c).Width(148).Gap(4).Children(func() {
-								ui.Text(c, "装机日期 *").FontSize(11).Muted()
+
+						// Row 1: Date | Salesperson | Operator
+						ui.Row(c).FillWidth().Gap(10).Items(ui.Start).Children(func() {
+							ui.Column(c).Width(134).Gap(4).Children(func() {
+								ui.Row(c).FillWidth().Height(22).Items(ui.Center).Children(func() {
+									ui.Text(c, "装机日期 *").FontSize(11).Muted()
+								})
 								ui.TextField(c, &a.formOrderDate, "装机日期", "YYYY-MM-DD").FillWidth()
 							})
-							ui.Column(c).Grow(1).Gap(4).Children(func() {
-								ui.Text(c, "业务员 * (支持拼音)").FontSize(11).Muted()
-								SmartCombobox(c, &a.salespersonCombo, &a.formSalesperson, "业务员", "输入姓名或拼音如 zs", a.dictMap[model.DictTypeSalesperson], 0)
+							ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(4).Children(func() {
+								ui.Row(c).FillWidth().Height(22).Items(ui.Center).Children(func() {
+									ui.Text(c, "业务员 * (拼音)").FontSize(11).Muted()
+								})
+								SmartCombobox(c, &a.salespersonCombo, &a.formSalesperson, "业务员", "姓名或拼音如 zs", a.dictMap[model.DictTypeSalesperson], 0)
+							})
+							ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(4).Children(func() {
+								ui.Row(c).FillWidth().Height(22).Gap(4).Items(ui.Center).Children(func() {
+									ui.Text(c, "操作员").FontSize(11).Muted()
+									ui.Spacer(c)
+									if curOp := strings.TrimSpace(a.formOperator); curOp != "" && curOp != a.defaultOperator && !a.editingOperators {
+										if ui.Button(c, "设为默认").XSmall().Ghost().Height(20).PadX(6).FontSize(11).Clicked() {
+											a.setDefaultOperator(curOp)
+											a.toaster.Show("已设为默认操作员", curOp, ui.ToastSuccess)
+										}
+									}
+									opToggle := "管理操作员"
+									if a.editingOperators {
+										opToggle = "完成操作员"
+									}
+									if ui.Button(c, opToggle).XSmall().Ghost().Height(20).PadX(6).FontSize(11).Clicked() {
+										a.editingOperators = !a.editingOperators
+									}
+								})
+								SmartCombobox(c, &a.operatorCombo, &a.formOperator, "操作员", "输入或下拉选择", a.mergedOperatorOptions(), 0)
 							})
 						})
 
-						ui.Column(c).FillWidth().Gap(4).Children(func() {
-							ui.Text(c, "客户名称 * (支持拼音)").FontSize(11).Muted()
-							SmartCombobox(c, &a.customerCombo, &a.formCustomer, "客户", "输入客户名或拼音如 xy", a.dictMap[model.DictTypeCustomer], 0)
+						// Compact operator quick-chip bar (only when user has added custom operators)
+						if !a.editingOperators && len(a.operatorPresets) > 0 {
+							ui.Flow(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
+								ui.Text(c, "常用操作员：").FontSize(11).Muted()
+								for _, op := range a.operatorPresets {
+									name := op
+									c.Key("opchip:" + name)
+									lbl := name
+									if name == a.defaultOperator {
+										lbl += " ★"
+									}
+									btn := ui.Button(c, lbl).XSmall()
+									if strings.TrimSpace(a.formOperator) != name {
+										btn.Outline()
+									}
+									if btn.Clicked() {
+										a.formOperator = name
+										a.operatorCombo.lastText = name
+									}
+								}
+							})
+						}
+
+						// Collapsible Operator manager panel
+						if a.editingOperators {
+							ui.Column(c).
+								FillWidth().
+								Pad(8).
+								Gap(6).
+								Radius(8).
+								Background(theme.Muted).
+								Border(1, theme.Border).
+								Children(func() {
+									if len(a.operatorPresets) > 0 {
+										ui.Flow(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
+											removeOpIdx := -1
+											for i, op := range a.operatorPresets {
+												name := op
+												c.Key("opmgr:" + name)
+												lbl := name
+												if name == a.defaultOperator {
+													lbl += " ★"
+												}
+												lbl += " ×"
+												if ui.Button(c, lbl).XSmall().Outline().Clicked() {
+													removeOpIdx = i
+												}
+											}
+											if removeOpIdx >= 0 {
+												a.removeOperatorPreset(removeOpIdx)
+											}
+										})
+									}
+									ui.Flow(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
+										ui.TextField(c, &a.newOperatorInput, "新增操作员", "输入姓名如 小王").Width(140)
+										if ui.Button(c, "添加操作员").Small().Outline().Clicked() {
+											if !a.addOperatorPreset(a.newOperatorInput, false) {
+												a.toaster.Show("操作员名称为空", "请输入自定义操作员姓名", ui.ToastError)
+											} else {
+												added := strings.TrimSpace(a.newOperatorInput)
+												a.formOperator = added
+												a.operatorCombo.lastText = added
+												a.newOperatorInput = ""
+											}
+										}
+										if ui.Button(c, "添加并设默认").Small().Clicked() {
+											if !a.addOperatorPreset(a.newOperatorInput, true) {
+												a.toaster.Show("操作员名称为空", "请输入自定义操作员姓名", ui.ToastError)
+											} else {
+												added := strings.TrimSpace(a.newOperatorInput)
+												a.formOperator = added
+												a.operatorCombo.lastText = added
+												a.newOperatorInput = ""
+												a.toaster.Show("已添加默认操作员", added, ui.ToastSuccess)
+											}
+										}
+										ui.Text(c, "默认操作员新建时自动填入；点标签可移除").FontSize(11).Muted()
+									})
+								})
+						}
+
+						// Row 2: Customer | System
+						ui.Row(c).FillWidth().Gap(10).Items(ui.Start).Children(func() {
+							ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(4).Children(func() {
+								ui.Row(c).FillWidth().Height(22).Items(ui.Center).Children(func() {
+									ui.Text(c, "客户名称 * (支持拼音)").FontSize(11).Muted()
+								})
+								SmartCombobox(c, &a.customerCombo, &a.formCustomer, "客户", "输入客户名或拼音如 xy", a.dictMap[model.DictTypeCustomer], 0)
+							})
+							ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(4).Children(func() {
+								ui.Row(c).FillWidth().Height(22).Items(ui.Center).Children(func() {
+									ui.Text(c, "系统 (下拉可选预设)").FontSize(11).Muted()
+									ui.Spacer(c)
+									sysToggle := "自定义系统"
+									if a.editingSystems {
+										sysToggle = "完成系统"
+									}
+									if ui.Button(c, sysToggle).XSmall().Ghost().Height(20).PadX(6).FontSize(11).Clicked() {
+										a.editingSystems = !a.editingSystems
+									}
+								})
+								SmartCombobox(c, &a.systemCombo, &a.formSystem, "系统", "输入或点右侧箭头选预设", a.mergedSystemOptions(), 0)
+							})
 						})
 
+						// Collapsible System preset manager panel
+						if a.editingSystems {
+							ui.Column(c).
+								FillWidth().
+								Pad(8).
+								Gap(6).
+								Radius(8).
+								Background(theme.Muted).
+								Border(1, theme.Border).
+								Children(func() {
+									if len(a.systemPresets) > 0 {
+										ui.Flow(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
+											removeSysIdx := -1
+											for i, sysName := range a.systemPresets {
+												name := sysName
+												c.Key("sysmgr:" + name)
+												if ui.Button(c, name+" ×").XSmall().Outline().Clicked() {
+													removeSysIdx = i
+												}
+											}
+											if removeSysIdx >= 0 {
+												a.removeSystemPreset(removeSysIdx)
+											}
+										})
+									}
+									ui.Flow(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
+										ui.TextField(c, &a.newSystemInput, "新增系统预设", "如 Kylin V10").Width(150)
+										if ui.Button(c, "添加系统").Small().Outline().Clicked() {
+											if !a.addSystemPreset(a.newSystemInput) {
+												a.toaster.Show("系统名称为空", "请输入系统名称", ui.ToastError)
+											} else {
+												added := strings.TrimSpace(a.newSystemInput)
+												a.formSystem = added
+												a.systemCombo.lastText = added
+												a.newSystemInput = ""
+											}
+										}
+										ui.Text(c, "点击标签可移除预设").FontSize(11).Muted()
+									})
+								})
+						}
+
+						// Row 3: Quantity | Unit Amount | Quick Presets
 						ui.Row(c).FillWidth().Gap(10).Items(ui.Start).Children(func() {
-							ui.Column(c).Width(86).Gap(4).Children(func() {
-								ui.Text(c, "装机台数 *").FontSize(11).Muted()
+							ui.Column(c).Width(84).Gap(4).Children(func() {
+								ui.Row(c).FillWidth().Height(22).Items(ui.Center).Children(func() {
+									ui.Text(c, "装机台数 *").FontSize(11).Muted()
+								})
 								ui.TextField(c, &a.formMachineQty, "装机台数", "1").FillWidth()
 							})
-							ui.Column(c).Width(116).Gap(4).Children(func() {
-								ui.Text(c, "单台提成 (¥)").FontSize(11).Muted()
+							ui.Column(c).Width(110).Gap(4).Children(func() {
+								ui.Row(c).FillWidth().Height(22).Items(ui.Center).Children(func() {
+									ui.Text(c, "单台提成 (¥)").FontSize(11).Muted()
+								})
 								ui.TextField(c, &a.formUnitAmount, "单台金额", "0").FillWidth()
 							})
 							ui.Column(c).Grow(1).Gap(4).Children(func() {
-								ui.Row(c).FillWidth().Items(ui.Center).Children(func() {
+								ui.Row(c).FillWidth().Height(22).Items(ui.Center).Children(func() {
 									ui.Text(c, "快捷金额档位").FontSize(11).Muted()
 									ui.Spacer(c)
 									presetToggle := "自定义"
 									if a.editingPresets {
 										presetToggle = "完成"
 									}
-									if ui.Button(c, presetToggle).Ghost().Clicked() {
+									if ui.Button(c, presetToggle).XSmall().Ghost().Height(20).PadX(6).FontSize(11).Clicked() {
 										a.editingPresets = !a.editingPresets
 									}
 								})
@@ -916,7 +1158,7 @@ func (a *buildBookApp) viewOrderDrawer(c ui.C) {
 										if a.editingPresets {
 											label += " ×"
 										}
-										btn := ui.Button(c, label).Outline()
+										btn := ui.Button(c, label).Small().Outline()
 										if btn.Clicked() {
 											if a.editingPresets {
 												removeIdx = i
@@ -935,7 +1177,7 @@ func (a *buildBookApp) viewOrderDrawer(c ui.C) {
 								if a.editingPresets {
 									ui.Row(c).FillWidth().Gap(6).Items(ui.Center).Children(func() {
 										ui.TextField(c, &a.newPresetInput, "新增金额档位", "如 120").Width(96)
-										if ui.Button(c, "添加").Outline().Clicked() {
+										if ui.Button(c, "添加").Small().Outline().Clicked() {
 											val, err := strconv.ParseFloat(strings.TrimSpace(a.newPresetInput), 64)
 											if err != nil || val <= 0 {
 												a.toaster.Show("金额档位无效", "请输入大于 0 的数字", ui.ToastError)
@@ -998,7 +1240,7 @@ func (a *buildBookApp) viewOrderDrawer(c ui.C) {
 			a.showSaveTemplateBox = !a.showSaveTemplateBox
 		}
 		if a.drawerMode != drawerEdit {
-			ui.Checkbox(c, &a.keepBasicOnContinue, "再录保留日期/业务/客户")
+			ui.Checkbox(c, &a.keepBasicOnContinue, "再录保留基础信息")
 		}
 		ui.Spacer(c)
 		if ui.Button(c, "取消").Outline().Clicked() {

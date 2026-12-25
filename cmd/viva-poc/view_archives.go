@@ -75,12 +75,14 @@ func (a *buildBookApp) reuseHistoricalOrderByID(orderID int64) {
 }
 
 func (a *buildBookApp) archiveSearchTableColumns() []ui.TableColumn {
-	cols := make([]ui.TableColumn, 0, 7+len(model.HardwareCategories))
+	cols := make([]ui.TableColumn, 0, 9+len(model.HardwareCategories))
 	cols = append(cols,
 		ui.TableColumn{Title: "所属归档批次", Width: 170},
 		ui.TableColumn{Title: "日期", Width: 108},
 		ui.TableColumn{Title: "业务", Width: 76},
 		ui.TableColumn{Title: "客户", Width: 112},
+		ui.TableColumn{Title: "操作员", Width: 76},
+		ui.TableColumn{Title: "系统", Width: 126},
 	)
 	for _, cat := range model.HardwareCategories {
 		w := float32(128)
@@ -118,7 +120,7 @@ func (a *buildBookApp) viewArchives(c ui.C) {
 			Border(1, theme.Border).
 			Items(ui.Center).
 			Children(func() {
-				kwField := ui.TextField(c, &a.archiveSearchKeyword, "跨归档搜索", "跨全部历史归档搜索：业务/客户/型号/批次名...").Width(280)
+				kwField := ui.TextField(c, &a.archiveSearchKeyword, "跨归档搜索", "跨全部历史归档搜索：业务/客户/操作员/系统/型号/批次名...").Width(320)
 				if kwField.Submitted() {
 					if err := a.runArchiveGlobalSearch(); err != nil {
 						a.toaster.Show("全局搜索失败", err.Error(), ui.ToastError)

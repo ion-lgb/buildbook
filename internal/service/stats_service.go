@@ -31,6 +31,7 @@ func (s *StatsService) GetAnalytics(scope string) (model.AnalyticsResponse, erro
 		Scope:         normalizedScope,
 		BySalesperson: make([]model.GroupStatDTO, 0),
 		ByCustomer:    make([]model.GroupStatDTO, 0),
+		ByOperator:    make([]model.GroupStatDTO, 0),
 		Trends:        make([]model.ArchiveTrendDTO, 0),
 	}
 
@@ -43,7 +44,7 @@ func (s *StatsService) GetAnalytics(scope string) (model.AnalyticsResponse, erro
 		}
 
 		rows, err := conn.Query(fmt.Sprintf(
-			`SELECT o.id, o.salesperson, o.customer, o.machine_qty, o.total_amount,
+			`SELECT o.id, o.salesperson, o.customer, o.operator, o.machine_qty, o.total_amount,
 			        EXISTS (
 			            SELECT 1 FROM order_hardware_items h
 			            WHERE h.order_id = o.id AND h.category = 'GPU' AND TRIM(h.model_name) != ''
@@ -59,14 +60,15 @@ func (s *StatsService) GetAnalytics(scope string) (model.AnalyticsResponse, erro
 
 		salesBuckets := make(map[string]*model.GroupStatDTO)
 		custBuckets := make(map[string]*model.GroupStatDTO)
+		opBuckets := make(map[string]*model.GroupStatDTO)
 
 		for rows.Next() {
 			var id int64
-			var salesperson, customer string
+			var salesperson, customer, operator string
 			var qty int
 			var amount float64
 			var hasGPU bool
-			if err := rows.Scan(&id, &salesperson, &customer, &qty, &amount, &hasGPU); err != nil {
+			if err := rows.Scan(&id, &salesperson, &customer, &operator, &qty, &amount, &hasGPU); err != nil {
 				return fmt.Errorf("scan analytics row: %w", err)
 			}
 
@@ -81,6 +83,7 @@ func (s *StatsService) GetAnalytics(scope string) (model.AnalyticsResponse, erro
 
 			accumulateGroupStat(salesBuckets, salesperson, qty, gpuQty, amount)
 			accumulateGroupStat(custBuckets, customer, qty, gpuQty, amount)
+			accumulateGroupStat(opBuckets, operator, qty, gpuQty, amount)
 		}
 		if err := rows.Err(); err != nil {
 			return fmt.Errorf("iterate analytics orders: %w", err)
@@ -88,6 +91,7 @@ func (s *StatsService) GetAnalytics(scope string) (model.AnalyticsResponse, erro
 
 		resp.BySalesperson = sortGroupStats(salesBuckets)
 		resp.ByCustomer = sortGroupStats(custBuckets)
+		resp.ByOperator = sortGroupStats(opBuckets)
 
 		trendRows, err := conn.Query(
 			`SELECT a.id, a.name, a.start_date, a.end_date, a.order_count, a.total_machines, a.total_amount,

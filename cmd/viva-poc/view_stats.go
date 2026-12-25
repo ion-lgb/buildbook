@@ -31,7 +31,7 @@ func (a *buildBookApp) viewStats(c ui.C) {
 		ui.Row(c).FillWidth().Items(ui.Center).Gap(10).Children(func() {
 			ui.Column(c).Gap(2).Children(func() {
 				ui.Text(c, "业务与客户统计看板").FontSize(18).Bold()
-				ui.Text(c, "按业务员、客户汇总单数、台数、GPU 机型占比与结算金额，并展示历史周期走势").FontSize(12).Muted()
+				ui.Text(c, "按业务员、客户、操作员汇总单数、台数、GPU 机型占比与结算金额，并展示历史周期走势").FontSize(12).Muted()
 			})
 			ui.Spacer(c)
 
@@ -177,5 +177,32 @@ func (a *buildBookApp) viewStats(c ui.C) {
 					}).FillWidth().Height(210)
 				})
 		})
+
+		// Operator Breakdown Table
+		ui.Column(c).
+			FillWidth().
+			Pad(14).
+			Gap(8).
+			Radius(10).
+			Background(theme.Card).
+			Border(1, theme.Border).
+			Children(func() {
+				ui.Text(c, "按操作员汇总明细").FontSize(13).Bold()
+				opVBar := ui.ID(c)
+				opHBar := ui.ID(c)
+				ui.Table(c, &a.operatorTable, ui.TableSpec{
+					Source:                   &a.operatorSource,
+					Columns:                  statCols,
+					Striped:                  true,
+					RowHeight:                34,
+					FontSize:                 12,
+					Scrollbar:                opVBar,
+					HorizontalScrollbar:      opHBar,
+					ScrollbarLabel:           "操作员汇总纵向滚动条",
+					HorizontalScrollbarLabel: "操作员汇总横向滚动条",
+					ScrollbarSize:            10,
+					ScrollbarGutter:          14,
+				}).FillWidth().Height(190)
+			})
 	})
 }

@@ -296,6 +296,8 @@ func TestExportExcelReadBack(t *testing.T) {
 		OrderDate:   "2026-12-01",
 		Salesperson: "张三",
 		Customer:    "某科技",
+		Operator:    "小陈",
+		System:      "Ubuntu 22.04",
 		MachineQty:  3,
 		UnitAmount:  30,
 		HardwareItems: []model.HardwareItemInput{
@@ -320,6 +322,8 @@ func TestExportExcelReadBack(t *testing.T) {
 		OrderDate:   "2026-12-02",
 		Salesperson: "李四",
 		Customer:    "某数据",
+		Operator:    "小周",
+		System:      "Windows Server 2022",
 		MachineQty:  1,
 		UnitAmount:  50,
 		HardwareItems: []model.HardwareItemInput{
@@ -355,7 +359,7 @@ func TestExportExcelReadBack(t *testing.T) {
 	}
 
 	expectedHeaders := []string{
-		"日期", "业务", "客户",
+		"日期", "业务", "客户", "操作员", "系统",
 		"CPU", "主板", "内存", "硬盘", "电源", "机箱", "GPU", "网卡", "阵列卡", "其他",
 		"台数", "单台金额", "金额",
 	}
@@ -367,30 +371,38 @@ func TestExportExcelReadBack(t *testing.T) {
 		}
 	}
 
-	// Verify multi-disk cell G3.
-	g3, _ := f.GetCellValue(sheetMain, "G3")
-	wantG3 := "三星 1T M.2 / 英特尔 U.2 ×2 / 希捷 16T HDD ×4"
-	if g3 != wantG3 {
-		t.Fatalf("G3 disk string: want %q, got %q", wantG3, g3)
+	// Verify operator & system cells D3 / E3.
+	d3, _ := f.GetCellValue(sheetMain, "D3")
+	e3, _ := f.GetCellValue(sheetMain, "E3")
+	if d3 != "小陈" || e3 != "Ubuntu 22.04" {
+		t.Fatalf("unexpected operator/system cells: D3=%q E3=%q", d3, e3)
 	}
 
-	// Verify formulas on rows 3, 4 and total row 5.
-	p3Formula, _ := f.GetCellFormula(sheetMain, "P3")
-	if p3Formula != "N3*O3" {
-		t.Fatalf("expected P3 formula N3*O3, got %q", p3Formula)
+	// Verify multi-disk cell I3.
+	i3, _ := f.GetCellValue(sheetMain, "I3")
+	wantI3 := "三星 1T M.2 / 英特尔 U.2 ×2 / 希捷 16T HDD ×4"
+	if i3 != wantI3 {
+		t.Fatalf("I3 disk string: want %q, got %q", wantI3, i3)
+	}
+
+	// Verify formulas on row 3 and total row 5.
+	r3Formula, _ := f.GetCellFormula(sheetMain, "R3")
+	if r3Formula != "P3*Q3" {
+		t.Fatalf("expected R3 formula P3*Q3, got %q", r3Formula)
 	}
 	a5, _ := f.GetCellValue(sheetMain, "A5")
-	n5Formula, _ := f.GetCellFormula(sheetMain, "N5")
 	p5Formula, _ := f.GetCellFormula(sheetMain, "P5")
-	if a5 != "合计" || n5Formula != "SUM(N3:N4)" || p5Formula != "SUM(P3:P4)" {
-		t.Fatalf("unexpected total row: A5=%q N5=%q P5=%q", a5, n5Formula, p5Formula)
+	r5Formula, _ := f.GetCellFormula(sheetMain, "R5")
+	if a5 != "合计" || p5Formula != "SUM(P3:P4)" || r5Formula != "SUM(R3:R4)" {
+		t.Fatalf("unexpected total row: A5=%q P5=%q R5=%q", a5, p5Formula, r5Formula)
 	}
 
 	// Verify Sheet 2 ("业务与客户汇总") exists and has expected blocks & SUM formulas.
 	salesTitle, _ := f.GetCellValue(sheetSummary, "A1")
 	custTitle, _ := f.GetCellValue(sheetSummary, "F1")
-	if salesTitle != "按业务员汇总" || custTitle != "按客户汇总" {
-		t.Fatalf("unexpected summary titles: %q / %q", salesTitle, custTitle)
+	opTitle, _ := f.GetCellValue(sheetSummary, "K1")
+	if salesTitle != "按业务员汇总" || custTitle != "按客户汇总" || opTitle != "按操作员汇总" {
+		t.Fatalf("unexpected summary titles: %q / %q / %q", salesTitle, custTitle, opTitle)
 	}
 	salesSumFormula, _ := f.GetCellFormula(sheetSummary, "D5")
 	if salesSumFormula != "SUM(D3:D4)" {
@@ -640,5 +652,87 @@ func TestPartialArchiveBatchDeleteAndHistoricalDuplicate(t *testing.T) {
 	}
 	if len(activeFinal.Orders) != 1 || activeFinal.Orders[0].ID != o2.ID {
 		t.Fatalf("expected only o2 remaining, got %+v", activeFinal.Orders)
+	}
+}
+
+func TestOperatorAndSystemCRUDFilterDictSyncAndStats(t *testing.T) {
+	store, ordersSvc, _, dictSvc, _, _ := setupTestServices(t)
+	statsSvc := NewStatsService(store)
+
+	_, err := ordersSvc.CreateOrder(model.SaveOrderReq{
+		OrderDate:   "2026-12-10",
+		Salesperson: "张三",
+		Customer:    "甲科技",
+		Operator:    "小陈",
+		System:      "Ubtunu 22.04",
+		MachineQty:  2,
+		UnitAmount:  50,
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder 1: %v", err)
+	}
+	_, err = ordersSvc.CreateOrder(model.SaveOrderReq{
+		OrderDate:   "2026-12-11",
+		Salesperson: "李四",
+		Customer:    "乙数据",
+		Operator:    "小周",
+		System:      "ESXi 8.0",
+		MachineQty:  3,
+		UnitAmount:  40,
+	})
+	if err != nil {
+		t.Fatalf("CreateOrder 2: %v", err)
+	}
+
+	// Filter by operator and system
+	byOp, err := ordersSvc.ListActiveOrders(model.OrderFilter{Operator: "小陈"})
+	if err != nil || len(byOp.Orders) != 1 || byOp.Orders[0].Operator != "小陈" {
+		t.Fatalf("filter by operator failed: %+v err=%v", byOp, err)
+	}
+	bySys, err := ordersSvc.ListActiveOrders(model.OrderFilter{System: "esxi"})
+	if err != nil || len(bySys.Orders) != 1 || bySys.Orders[0].System != "ESXi 8.0" {
+		t.Fatalf("filter by system failed: %+v err=%v", bySys, err)
+	}
+	byKw, err := ordersSvc.ListActiveOrders(model.OrderFilter{Keyword: "小周"})
+	if err != nil || len(byKw.Orders) != 1 || byKw.Orders[0].Operator != "小周" {
+		t.Fatalf("keyword search for operator failed: %+v err=%v", byKw, err)
+	}
+
+	// Dict sync for operator & system
+	opItems, err := dictSvc.ListDictItems(model.DictTypeOperator)
+	if err != nil || len(opItems) != 2 {
+		t.Fatalf("expected 2 operator dict items, got %+v err=%v", opItems, err)
+	}
+	for _, it := range opItems {
+		if it.Value == "小陈" {
+			if err := dictSvc.UpdateDictItemWithSync(it.ID, "陈工", true); err != nil {
+				t.Fatalf("sync operator dict failed: %v", err)
+			}
+		}
+	}
+	sysItems, err := dictSvc.ListDictItems(model.DictTypeSystem)
+	if err != nil || len(sysItems) != 2 {
+		t.Fatalf("expected 2 system dict items, got %+v err=%v", sysItems, err)
+	}
+	for _, it := range sysItems {
+		if it.Value == "Ubtunu 22.04" {
+			if err := dictSvc.UpdateDictItemWithSync(it.ID, "Ubuntu 22.04", true); err != nil {
+				t.Fatalf("sync system dict failed: %v", err)
+			}
+		}
+	}
+
+	synced, err := ordersSvc.ListActiveOrders(model.OrderFilter{Operator: "陈工", System: "Ubuntu 22.04"})
+	if err != nil || len(synced.Orders) != 1 {
+		t.Fatalf("expected synced order for 陈工 / Ubuntu 22.04, got %+v err=%v", synced, err)
+	}
+
+	// Stats breakdown by operator
+	analytics, err := statsSvc.GetAnalytics("active")
+	if err != nil {
+		t.Fatalf("GetAnalytics failed: %v", err)
+	}
+	if len(analytics.ByOperator) != 2 || analytics.ByOperator[0].Name != "小周" || analytics.ByOperator[1].Name != "陈工" {
+		t.Fatalf("unexpected ByOperator stats: %+v", analytics.ByOperator)
 	}
 }

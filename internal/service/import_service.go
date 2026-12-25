@@ -28,6 +28,8 @@ type columnMap struct {
 	orderDate   int
 	salesperson int
 	customer    int
+	operator    int
+	systemName  int
 	machineQty  int
 	unitAmount  int
 	totalAmount int
@@ -39,6 +41,8 @@ func newColumnMap() columnMap {
 		orderDate:   -1,
 		salesperson: -1,
 		customer:    -1,
+		operator:    -1,
+		systemName:  -1,
 		machineQty:  -1,
 		unitAmount:  -1,
 		totalAmount: -1,
@@ -48,7 +52,7 @@ func newColumnMap() columnMap {
 
 func (c columnMap) recognizedCount() int {
 	n := len(c.hardware)
-	for _, idx := range []int{c.orderDate, c.salesperson, c.customer, c.machineQty, c.unitAmount, c.totalAmount} {
+	for _, idx := range []int{c.orderDate, c.salesperson, c.customer, c.operator, c.systemName, c.machineQty, c.unitAmount, c.totalAmount} {
 		if idx >= 0 {
 			n++
 		}
@@ -299,6 +303,14 @@ func mapHeaderColumns(headerRow []string) columnMap {
 			if cols.customer < 0 {
 				cols.customer = idx
 			}
+		case "操作员", "装机员", "装机人", "经手人", "安装人员":
+			if cols.operator < 0 {
+				cols.operator = idx
+			}
+		case "系统", "操作系统", "os", "安装系统":
+			if cols.systemName < 0 {
+				cols.systemName = idx
+			}
 		case "台数", "数量", "机器台数":
 			if cols.machineQty < 0 {
 				cols.machineQty = idx
@@ -412,6 +424,8 @@ func parseImportDataRow(
 
 	dto.Salesperson = cellAt(row, cols.salesperson)
 	dto.Customer = cellAt(row, cols.customer)
+	dto.Operator = cellAt(row, cols.operator)
+	dto.System = cellAt(row, cols.systemName)
 
 	// MachineQty
 	qtyRaw := cellAt(row, cols.machineQty)
@@ -696,9 +710,9 @@ func (s *ImportService) CommitExcelImport(req model.ExcelImportReq) (model.Excel
 
 		for _, entry := range normalized {
 			res, execErr := tx.Exec(
-				`INSERT INTO assembly_orders (archive_id, order_date, salesperson, customer, machine_qty, unit_amount, total_amount)
-				 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-				archiveID, entry.req.OrderDate, entry.req.Salesperson, entry.req.Customer,
+				`INSERT INTO assembly_orders (archive_id, order_date, salesperson, customer, operator, system_name, machine_qty, unit_amount, total_amount)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				archiveID, entry.req.OrderDate, entry.req.Salesperson, entry.req.Customer, entry.req.Operator, entry.req.System,
 				entry.req.MachineQty, entry.req.UnitAmount, entry.total,
 			)
 			if execErr != nil {
@@ -711,7 +725,7 @@ func (s *ImportService) CommitExcelImport(req model.ExcelImportReq) (model.Excel
 			if err := insertHardwareItemsTx(tx, orderID, entry.items); err != nil {
 				return err
 			}
-			if err := seedOrderDictTx(tx, entry.req.Salesperson, entry.req.Customer, entry.items); err != nil {
+			if err := seedOrderDictTx(tx, entry.req.Salesperson, entry.req.Customer, entry.req.Operator, entry.req.System, entry.items); err != nil {
 				return err
 			}
 		}

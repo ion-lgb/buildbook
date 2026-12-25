@@ -85,6 +85,8 @@ func (a *buildBookApp) viewSettingsDict(c ui.C) {
 					{"all", "全部"},
 					{model.DictTypeSalesperson, "业务"},
 					{model.DictTypeCustomer, "客户"},
+					{model.DictTypeOperator, "操作员"},
+					{model.DictTypeSystem, "系统"},
 				}
 				for _, cat := range model.HardwareCategories {
 					dictCats = append(dictCats, struct {

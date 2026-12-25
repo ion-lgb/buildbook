@@ -81,7 +81,7 @@ func (s *OrderService) ListActiveOrdersByIDsForExport(orderIDs []int64) ([]model
 	err := s.store.WithRead(func(conn *sql.DB) error {
 		inClause, args := buildIDInClause(uniqueIDs)
 		query := fmt.Sprintf(
-			`SELECT o.id, o.archive_id, o.order_date, o.salesperson, o.customer,
+			`SELECT o.id, o.archive_id, o.order_date, o.salesperson, o.customer, o.operator, o.system_name,
 			        o.machine_qty, o.unit_amount, o.total_amount, o.created_at, o.updated_at
 			 FROM assembly_orders o
 			 WHERE o.archive_id IS NULL AND o.id IN (%s)
@@ -99,7 +99,7 @@ func (s *OrderService) ListActiveOrdersByIDsForExport(orderIDs []int64) ([]model
 			var o model.OrderDTO
 			var arch sql.NullInt64
 			if err := rows.Scan(
-				&o.ID, &arch, &o.OrderDate, &o.Salesperson, &o.Customer,
+				&o.ID, &arch, &o.OrderDate, &o.Salesperson, &o.Customer, &o.Operator, &o.System,
 				&o.MachineQty, &o.UnitAmount, &o.TotalAmount, &o.CreatedAt, &o.UpdatedAt,
 			); err != nil {
 				return fmt.Errorf("scan selected order: %w", err)
@@ -173,9 +173,9 @@ func (s *OrderService) CreateOrder(req model.SaveOrderReq) (model.OrderDTO, erro
 
 	err = s.store.WithWrite(func(tx *sql.Tx) error {
 		res, execErr := tx.Exec(
-			`INSERT INTO assembly_orders (order_date, salesperson, customer, machine_qty, unit_amount, total_amount)
-			 VALUES (?, ?, ?, ?, ?, ?)`,
-			cleaned.OrderDate, cleaned.Salesperson, cleaned.Customer, cleaned.MachineQty, cleaned.UnitAmount, totalAmount,
+			`INSERT INTO assembly_orders (order_date, salesperson, customer, operator, system_name, machine_qty, unit_amount, total_amount)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			cleaned.OrderDate, cleaned.Salesperson, cleaned.Customer, cleaned.Operator, cleaned.System, cleaned.MachineQty, cleaned.UnitAmount, totalAmount,
 		)
 		if execErr != nil {
 			return fmt.Errorf("insert assembly order: %w", execErr)
@@ -187,7 +187,7 @@ func (s *OrderService) CreateOrder(req model.SaveOrderReq) (model.OrderDTO, erro
 		if err := insertHardwareItemsTx(tx, newID, items); err != nil {
 			return err
 		}
-		return seedOrderDictTx(tx, cleaned.Salesperson, cleaned.Customer, items)
+		return seedOrderDictTx(tx, cleaned.Salesperson, cleaned.Customer, cleaned.Operator, cleaned.System, items)
 	})
 	if err != nil {
 		return model.OrderDTO{}, err
@@ -211,9 +211,9 @@ func (s *OrderService) UpdateOrder(id int64, req model.SaveOrderReq) (model.Orde
 	err = s.store.WithWrite(func(tx *sql.Tx) error {
 		res, execErr := tx.Exec(
 			`UPDATE assembly_orders
-			 SET order_date = ?, salesperson = ?, customer = ?, machine_qty = ?, unit_amount = ?, total_amount = ?, updated_at = CURRENT_TIMESTAMP
+			 SET order_date = ?, salesperson = ?, customer = ?, operator = ?, system_name = ?, machine_qty = ?, unit_amount = ?, total_amount = ?, updated_at = CURRENT_TIMESTAMP
 			 WHERE id = ?`,
-			cleaned.OrderDate, cleaned.Salesperson, cleaned.Customer, cleaned.MachineQty, cleaned.UnitAmount, totalAmount, id,
+			cleaned.OrderDate, cleaned.Salesperson, cleaned.Customer, cleaned.Operator, cleaned.System, cleaned.MachineQty, cleaned.UnitAmount, totalAmount, id,
 		)
 		if execErr != nil {
 			return fmt.Errorf("update assembly order: %w", execErr)
@@ -228,7 +228,7 @@ func (s *OrderService) UpdateOrder(id int64, req model.SaveOrderReq) (model.Orde
 		if err := insertHardwareItemsTx(tx, id, items); err != nil {
 			return err
 		}
-		return seedOrderDictTx(tx, cleaned.Salesperson, cleaned.Customer, items)
+		return seedOrderDictTx(tx, cleaned.Salesperson, cleaned.Customer, cleaned.Operator, cleaned.System, items)
 	})
 	if err != nil {
 		return model.OrderDTO{}, err
@@ -276,13 +276,13 @@ func (s *OrderService) getOrderByID(id int64) (model.OrderDTO, error) {
 	var found model.OrderDTO
 	err := s.store.WithRead(func(conn *sql.DB) error {
 		row := conn.QueryRow(
-			`SELECT id, archive_id, order_date, salesperson, customer, machine_qty, unit_amount, total_amount, created_at, updated_at
+			`SELECT id, archive_id, order_date, salesperson, customer, operator, system_name, machine_qty, unit_amount, total_amount, created_at, updated_at
 			 FROM assembly_orders WHERE id = ?`,
 			id,
 		)
 		var archiveID sql.NullInt64
 		if scanErr := row.Scan(
-			&found.ID, &archiveID, &found.OrderDate, &found.Salesperson, &found.Customer,
+			&found.ID, &archiveID, &found.OrderDate, &found.Salesperson, &found.Customer, &found.Operator, &found.System,
 			&found.MachineQty, &found.UnitAmount, &found.TotalAmount, &found.CreatedAt, &found.UpdatedAt,
 		); scanErr != nil {
 			if scanErr == sql.ErrNoRows {
@@ -314,6 +314,8 @@ func validateAndNormalizeOrder(req model.SaveOrderReq) (model.SaveOrderReq, []mo
 		OrderDate:   strings.TrimSpace(req.OrderDate),
 		Salesperson: strings.TrimSpace(req.Salesperson),
 		Customer:    strings.TrimSpace(req.Customer),
+		Operator:    strings.TrimSpace(req.Operator),
+		System:      strings.TrimSpace(req.System),
 		MachineQty:  req.MachineQty,
 		UnitAmount:  model.RoundMoney(req.UnitAmount),
 	}
@@ -383,11 +385,17 @@ func insertHardwareItemsTx(tx *sql.Tx, orderID int64, items []model.HardwareItem
 	return nil
 }
 
-func seedOrderDictTx(tx *sql.Tx, salesperson, customer string, items []model.HardwareItemInput) error {
+func seedOrderDictTx(tx *sql.Tx, salesperson, customer, operator, systemName string, items []model.HardwareItemInput) error {
 	if err := upsertDictTx(tx, model.DictTypeSalesperson, salesperson); err != nil {
 		return err
 	}
 	if err := upsertDictTx(tx, model.DictTypeCustomer, customer); err != nil {
+		return err
+	}
+	if err := upsertDictTx(tx, model.DictTypeOperator, operator); err != nil {
+		return err
+	}
+	if err := upsertDictTx(tx, model.DictTypeSystem, systemName); err != nil {
 		return err
 	}
 	seen := make(map[string]bool, len(items))
@@ -450,22 +458,32 @@ func queryOrders(conn *sql.DB, archiveID *int64, filter model.OrderFilter, order
 		conditions = append(conditions, "LOWER(o.customer) LIKE LOWER(?)")
 		args = append(args, "%"+cust+"%")
 	}
+	if op := strings.TrimSpace(filter.Operator); op != "" {
+		conditions = append(conditions, "LOWER(o.operator) LIKE LOWER(?)")
+		args = append(args, "%"+op+"%")
+	}
+	if sysName := strings.TrimSpace(filter.System); sysName != "" {
+		conditions = append(conditions, "LOWER(o.system_name) LIKE LOWER(?)")
+		args = append(args, "%"+sysName+"%")
+	}
 	if kw := strings.TrimSpace(filter.Keyword); kw != "" {
 		like := "%" + kw + "%"
 		conditions = append(conditions, `(
 			LOWER(o.salesperson) LIKE LOWER(?)
 			OR LOWER(o.customer) LIKE LOWER(?)
+			OR LOWER(o.operator) LIKE LOWER(?)
+			OR LOWER(o.system_name) LIKE LOWER(?)
 			OR o.order_date LIKE ?
 			OR EXISTS (
 				SELECT 1 FROM order_hardware_items h
 				WHERE h.order_id = o.id AND LOWER(h.model_name) LIKE LOWER(?)
 			)
 		)`)
-		args = append(args, like, like, like, like)
+		args = append(args, like, like, like, like, like, like)
 	}
 
 	query := fmt.Sprintf(
-		`SELECT o.id, o.archive_id, o.order_date, o.salesperson, o.customer,
+		`SELECT o.id, o.archive_id, o.order_date, o.salesperson, o.customer, o.operator, o.system_name,
 		        o.machine_qty, o.unit_amount, o.total_amount, o.created_at, o.updated_at
 		 FROM assembly_orders o
 		 WHERE %s
@@ -486,7 +504,7 @@ func queryOrders(conn *sql.DB, archiveID *int64, filter model.OrderFilter, order
 		var o model.OrderDTO
 		var arch sql.NullInt64
 		if err := rows.Scan(
-			&o.ID, &arch, &o.OrderDate, &o.Salesperson, &o.Customer,
+			&o.ID, &arch, &o.OrderDate, &o.Salesperson, &o.Customer, &o.Operator, &o.System,
 			&o.MachineQty, &o.UnitAmount, &o.TotalAmount, &o.CreatedAt, &o.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan order row: %w", err)

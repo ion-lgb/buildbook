@@ -203,8 +203,10 @@ func (a *buildBookApp) viewTemplateDrawer(c ui.C) {
 	}
 
 	ui.Drawer(c, &a.templateDrawerOpen, title, ui.DrawerSpec{
-		Side:        ui.DrawerRight,
-		Size:        620,
+		Side: ui.DrawerRight,
+		Size: 620,
+		// Viva v0.6.12's modal TrapFocus blocks hits and scroll inside non-modal ui.Popover children.
+		NonModal:    true,
 		Description: "配置常用标准机型硬件清单与默认单台提成金额",
 	}, func() {
 		ui.Scroll(c).Grow(1).FillWidth().Gap(12).Children(func() {

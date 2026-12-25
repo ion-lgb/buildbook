@@ -318,11 +318,21 @@ func (s *ArchiveService) SearchArchivedOrders(filter model.OrderFilter) (model.A
 			conditions = append(conditions, "LOWER(o.customer) LIKE LOWER(?)")
 			args = append(args, "%"+cust+"%")
 		}
+		if op := strings.TrimSpace(filter.Operator); op != "" {
+			conditions = append(conditions, "LOWER(o.operator) LIKE LOWER(?)")
+			args = append(args, "%"+op+"%")
+		}
+		if sysName := strings.TrimSpace(filter.System); sysName != "" {
+			conditions = append(conditions, "LOWER(o.system_name) LIKE LOWER(?)")
+			args = append(args, "%"+sysName+"%")
+		}
 		if kw := strings.TrimSpace(filter.Keyword); kw != "" {
 			like := "%" + kw + "%"
 			conditions = append(conditions, `(
 				LOWER(o.salesperson) LIKE LOWER(?)
 				OR LOWER(o.customer) LIKE LOWER(?)
+				OR LOWER(o.operator) LIKE LOWER(?)
+				OR LOWER(o.system_name) LIKE LOWER(?)
 				OR LOWER(a.name) LIKE LOWER(?)
 				OR o.order_date LIKE ?
 				OR EXISTS (
@@ -330,11 +340,11 @@ func (s *ArchiveService) SearchArchivedOrders(filter model.OrderFilter) (model.A
 					WHERE h.order_id = o.id AND LOWER(h.model_name) LIKE LOWER(?)
 				)
 			)`)
-			args = append(args, like, like, like, like, like)
+			args = append(args, like, like, like, like, like, like, like)
 		}
 
 		query := fmt.Sprintf(
-			`SELECT o.id, o.archive_id, a.name, o.order_date, o.salesperson, o.customer,
+			`SELECT o.id, o.archive_id, a.name, o.order_date, o.salesperson, o.customer, o.operator, o.system_name,
 			        o.machine_qty, o.unit_amount, o.total_amount, o.created_at, o.updated_at
 			 FROM assembly_orders o
 			 INNER JOIN archives a ON o.archive_id = a.id
@@ -353,7 +363,7 @@ func (s *ArchiveService) SearchArchivedOrders(filter model.OrderFilter) (model.A
 		for rows.Next() {
 			var o model.ArchivedOrderDTO
 			if err := rows.Scan(
-				&o.ID, &o.ArchiveID, &o.ArchiveName, &o.OrderDate, &o.Salesperson, &o.Customer,
+				&o.ID, &o.ArchiveID, &o.ArchiveName, &o.OrderDate, &o.Salesperson, &o.Customer, &o.Operator, &o.System,
 				&o.MachineQty, &o.UnitAmount, &o.TotalAmount, &o.CreatedAt, &o.UpdatedAt,
 			); err != nil {
 				return fmt.Errorf("scan archived order: %w", err)
@@ -442,7 +452,7 @@ func (s *ArchiveService) GetMultiArchiveOrders(archiveIDs []int64) ([]model.Arch
 
 		orderRows, err := conn.Query(
 			fmt.Sprintf(
-				`SELECT o.id, o.archive_id, o.order_date, o.salesperson, o.customer,
+				`SELECT o.id, o.archive_id, o.order_date, o.salesperson, o.customer, o.operator, o.system_name,
 				        o.machine_qty, o.unit_amount, o.total_amount, o.created_at, o.updated_at
 				 FROM assembly_orders o
 				 WHERE o.archive_id IN (%s)
@@ -461,7 +471,7 @@ func (s *ArchiveService) GetMultiArchiveOrders(archiveIDs []int64) ([]model.Arch
 			var o model.OrderDTO
 			var arch sql.NullInt64
 			if err := orderRows.Scan(
-				&o.ID, &arch, &o.OrderDate, &o.Salesperson, &o.Customer,
+				&o.ID, &arch, &o.OrderDate, &o.Salesperson, &o.Customer, &o.Operator, &o.System,
 				&o.MachineQty, &o.UnitAmount, &o.TotalAmount, &o.CreatedAt, &o.UpdatedAt,
 			); err != nil {
 				return fmt.Errorf("scan order: %w", err)

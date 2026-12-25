@@ -20,10 +20,12 @@ var HardwareCategories = []string{
 	"其他",
 }
 
-// DictTypeSalesperson and DictTypeCustomer identify non-hardware autocomplete dictionary types.
+// DictTypeSalesperson, DictTypeCustomer, DictTypeOperator, and DictTypeSystem identify non-hardware autocomplete dictionary types.
 const (
 	DictTypeSalesperson = "salesperson"
 	DictTypeCustomer    = "customer"
+	DictTypeOperator    = "operator"
+	DictTypeSystem      = "system"
 )
 
 // HardwareDictType returns the dictionary type key for a given hardware category.
@@ -102,6 +104,8 @@ type OrderDTO struct {
 	OrderDate       string            `json:"orderDate"`
 	Salesperson     string            `json:"salesperson"`
 	Customer        string            `json:"customer"`
+	Operator        string            `json:"operator"`
+	System          string            `json:"system"`
 	MachineQty      int               `json:"machineQty"`
 	UnitAmount      float64           `json:"unitAmount"`
 	TotalAmount     float64           `json:"totalAmount"`
@@ -116,6 +120,8 @@ type SaveOrderReq struct {
 	OrderDate     string              `json:"orderDate"`
 	Salesperson   string              `json:"salesperson"`
 	Customer      string              `json:"customer"`
+	Operator      string              `json:"operator"`
+	System        string              `json:"system"`
 	MachineQty    int                 `json:"machineQty"`
 	UnitAmount    float64             `json:"unitAmount"`
 	HardwareItems []HardwareItemInput `json:"hardwareItems"`
@@ -126,6 +132,8 @@ type OrderFilter struct {
 	Keyword     string `json:"keyword"`
 	Salesperson string `json:"salesperson"`
 	Customer    string `json:"customer"`
+	Operator    string `json:"operator"`
+	System      string `json:"system"`
 	StartDate   string `json:"startDate"`
 	EndDate     string `json:"endDate"`
 }
@@ -216,6 +224,8 @@ type ArchivedOrderDTO struct {
 	OrderDate       string            `json:"orderDate"`
 	Salesperson     string            `json:"salesperson"`
 	Customer        string            `json:"customer"`
+	Operator        string            `json:"operator"`
+	System          string            `json:"system"`
 	MachineQty      int               `json:"machineQty"`
 	UnitAmount      float64           `json:"unitAmount"`
 	TotalAmount     float64           `json:"totalAmount"`
@@ -259,6 +269,7 @@ type AnalyticsResponse struct {
 	GpuMachines   int               `json:"gpuMachines"`
 	BySalesperson []GroupStatDTO    `json:"bySalesperson"`
 	ByCustomer    []GroupStatDTO    `json:"byCustomer"`
+	ByOperator    []GroupStatDTO    `json:"byOperator"`
 	Trends        []ArchiveTrendDTO `json:"trends"`
 }
 
@@ -314,6 +325,8 @@ type ExcelImportRowDTO struct {
 	OrderDate       string              `json:"orderDate"`
 	Salesperson     string              `json:"salesperson"`
 	Customer        string              `json:"customer"`
+	Operator        string              `json:"operator"`
+	System          string              `json:"system"`
 	MachineQty      int                 `json:"machineQty"`
 	UnitAmount      float64             `json:"unitAmount"`
 	TotalAmount     float64             `json:"totalAmount"`

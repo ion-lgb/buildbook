@@ -164,25 +164,25 @@ func writeMainSheet(f *excelize.File, title string, orders []model.OrderDTO) err
 		return fmt.Errorf("create total money style: %w", err)
 	}
 
-	// Row 1: merged title A1:P1.
-	if err := f.MergeCell(sheet, "A1", "P1"); err != nil {
+	// Row 1: merged title A1:R1.
+	if err := f.MergeCell(sheet, "A1", "R1"); err != nil {
 		return err
 	}
 	if err := f.SetCellValue(sheet, "A1", cleanTitle); err != nil {
 		return err
 	}
-	if err := f.SetCellStyle(sheet, "A1", "P1", titleStyle); err != nil {
+	if err := f.SetCellStyle(sheet, "A1", "R1", titleStyle); err != nil {
 		return err
 	}
 	_ = f.SetRowHeight(sheet, 1, 30)
 
-	// Row 2: exact 16 column headers.
-	headers := make([]string, 0, 16)
-	headers = append(headers, "日期", "业务", "客户")
+	// Row 2: exact 18 column headers.
+	headers := make([]string, 0, 18)
+	headers = append(headers, "日期", "业务", "客户", "操作员", "系统")
 	headers = append(headers, model.HardwareCategories...)
 	headers = append(headers, "台数", "单台金额", "金额")
 
-	colWidths := make([]float64, 16)
+	colWidths := make([]float64, 18)
 	for i, h := range headers {
 		cell, _ := excelize.CoordinatesToCellName(i+1, 2)
 		if err := f.SetCellValue(sheet, cell, h); err != nil {
@@ -190,7 +190,7 @@ func writeMainSheet(f *excelize.File, title string, orders []model.OrderDTO) err
 		}
 		colWidths[i] = math.Max(displayWidth(h)+4, 8)
 	}
-	if err := f.SetCellStyle(sheet, "A2", "P2", headerStyle); err != nil {
+	if err := f.SetCellStyle(sheet, "A2", "R2", headerStyle); err != nil {
 		return err
 	}
 	_ = f.SetRowHeight(sheet, 2, 24)
@@ -207,14 +207,18 @@ func writeMainSheet(f *excelize.File, title string, orders []model.OrderDTO) err
 		_ = f.SetCellValue(sheet, fmt.Sprintf("A%d", row), o.OrderDate)
 		_ = f.SetCellValue(sheet, fmt.Sprintf("B%d", row), o.Salesperson)
 		_ = f.SetCellValue(sheet, fmt.Sprintf("C%d", row), o.Customer)
+		_ = f.SetCellValue(sheet, fmt.Sprintf("D%d", row), o.Operator)
+		_ = f.SetCellValue(sheet, fmt.Sprintf("E%d", row), o.System)
 
 		colWidths[0] = math.Max(colWidths[0], displayWidth(o.OrderDate)+3)
 		colWidths[1] = math.Max(colWidths[1], displayWidth(o.Salesperson)+4)
 		colWidths[2] = math.Max(colWidths[2], displayWidth(o.Customer)+4)
+		colWidths[3] = math.Max(colWidths[3], displayWidth(o.Operator)+4)
+		colWidths[4] = math.Max(colWidths[4], displayWidth(o.System)+4)
 
 		maxLines := 1
 		for catIdx, cat := range model.HardwareCategories {
-			colIdx := 4 + catIdx // D=4 .. M=13
+			colIdx := 6 + catIdx // F=6 .. O=15
 			cell, _ := excelize.CoordinatesToCellName(colIdx, row)
 			val := summary[cat]
 			_ = f.SetCellValue(sheet, cell, val)
@@ -228,14 +232,14 @@ func writeMainSheet(f *excelize.File, title string, orders []model.OrderDTO) err
 			}
 		}
 
-		_ = f.SetCellValue(sheet, fmt.Sprintf("N%d", row), o.MachineQty)
-		_ = f.SetCellValue(sheet, fmt.Sprintf("O%d", row), o.UnitAmount)
-		_ = f.SetCellFormula(sheet, fmt.Sprintf("P%d", row), fmt.Sprintf("N%d*O%d", row, row))
+		_ = f.SetCellValue(sheet, fmt.Sprintf("P%d", row), o.MachineQty)
+		_ = f.SetCellValue(sheet, fmt.Sprintf("Q%d", row), o.UnitAmount)
+		_ = f.SetCellFormula(sheet, fmt.Sprintf("R%d", row), fmt.Sprintf("P%d*Q%d", row, row))
 
-		_ = f.SetCellStyle(sheet, fmt.Sprintf("A%d", row), fmt.Sprintf("C%d", row), centerStyle)
-		_ = f.SetCellStyle(sheet, fmt.Sprintf("D%d", row), fmt.Sprintf("M%d", row), hwStyle)
-		_ = f.SetCellStyle(sheet, fmt.Sprintf("N%d", row), fmt.Sprintf("N%d", row), intStyle)
-		_ = f.SetCellStyle(sheet, fmt.Sprintf("O%d", row), fmt.Sprintf("P%d", row), moneyStyle)
+		_ = f.SetCellStyle(sheet, fmt.Sprintf("A%d", row), fmt.Sprintf("E%d", row), centerStyle)
+		_ = f.SetCellStyle(sheet, fmt.Sprintf("F%d", row), fmt.Sprintf("O%d", row), hwStyle)
+		_ = f.SetCellStyle(sheet, fmt.Sprintf("P%d", row), fmt.Sprintf("P%d", row), intStyle)
+		_ = f.SetCellStyle(sheet, fmt.Sprintf("Q%d", row), fmt.Sprintf("R%d", row), moneyStyle)
 
 		rowHeight := float64(maxLines)*16 + 8
 		if rowHeight < 22 {
@@ -249,17 +253,17 @@ func writeMainSheet(f *excelize.File, title string, orders []model.OrderDTO) err
 	_ = f.SetCellValue(sheet, fmt.Sprintf("A%d", totalRow), "合计")
 	if len(orders) > 0 {
 		endDataRow := startRow + len(orders) - 1
-		_ = f.SetCellFormula(sheet, fmt.Sprintf("N%d", totalRow), fmt.Sprintf("SUM(N%d:N%d)", startRow, endDataRow))
 		_ = f.SetCellFormula(sheet, fmt.Sprintf("P%d", totalRow), fmt.Sprintf("SUM(P%d:P%d)", startRow, endDataRow))
+		_ = f.SetCellFormula(sheet, fmt.Sprintf("R%d", totalRow), fmt.Sprintf("SUM(R%d:R%d)", startRow, endDataRow))
 	} else {
-		_ = f.SetCellValue(sheet, fmt.Sprintf("N%d", totalRow), 0)
 		_ = f.SetCellValue(sheet, fmt.Sprintf("P%d", totalRow), 0)
+		_ = f.SetCellValue(sheet, fmt.Sprintf("R%d", totalRow), 0)
 	}
 
-	_ = f.SetCellStyle(sheet, fmt.Sprintf("A%d", totalRow), fmt.Sprintf("M%d", totalRow), totalLabelStyle)
-	_ = f.SetCellStyle(sheet, fmt.Sprintf("N%d", totalRow), fmt.Sprintf("N%d", totalRow), totalIntStyle)
-	_ = f.SetCellStyle(sheet, fmt.Sprintf("O%d", totalRow), fmt.Sprintf("O%d", totalRow), totalLabelStyle)
-	_ = f.SetCellStyle(sheet, fmt.Sprintf("P%d", totalRow), fmt.Sprintf("P%d", totalRow), totalMoneyStyle)
+	_ = f.SetCellStyle(sheet, fmt.Sprintf("A%d", totalRow), fmt.Sprintf("O%d", totalRow), totalLabelStyle)
+	_ = f.SetCellStyle(sheet, fmt.Sprintf("P%d", totalRow), fmt.Sprintf("P%d", totalRow), totalIntStyle)
+	_ = f.SetCellStyle(sheet, fmt.Sprintf("Q%d", totalRow), fmt.Sprintf("Q%d", totalRow), totalLabelStyle)
+	_ = f.SetCellStyle(sheet, fmt.Sprintf("R%d", totalRow), fmt.Sprintf("R%d", totalRow), totalMoneyStyle)
 	_ = f.SetRowHeight(sheet, totalRow, 24)
 
 	// Apply bounded column widths.
@@ -268,9 +272,9 @@ func writeMainSheet(f *excelize.File, title string, orders []model.OrderDTO) err
 		minW, maxW := 9.0, 34.0
 		if i == 0 {
 			minW, maxW = 12.0, 14.0
-		} else if i == 1 || i == 2 {
+		} else if i >= 1 && i <= 4 {
 			minW, maxW = 10.0, 22.0
-		} else if i >= 13 {
+		} else if i >= 15 {
 			minW, maxW = 10.0, 16.0
 		}
 		if w < minW {
@@ -377,6 +381,7 @@ func writeSummarySheet(f *excelize.File, orders []model.OrderDTO) error {
 
 	bySales := aggregateOrders(orders, func(o model.OrderDTO) string { return o.Salesperson })
 	byCust := aggregateOrders(orders, func(o model.OrderDTO) string { return o.Customer })
+	byOp := aggregateOrders(orders, func(o model.OrderDTO) string { return o.Operator })
 
 	writeBlock := func(startCol int, blockTitle, nameHeader string, rows []groupSummaryRow) error {
 		c1, _ := excelize.ColumnNumberToName(startCol)
@@ -440,6 +445,10 @@ func writeSummarySheet(f *excelize.File, orders []model.OrderDTO) error {
 	}
 	_ = f.SetColWidth(sheet, "E", "E", 4)
 	if err := writeBlock(6, "按客户汇总", "客户", byCust); err != nil {
+		return err
+	}
+	_ = f.SetColWidth(sheet, "J", "J", 4)
+	if err := writeBlock(11, "按操作员汇总", "操作员", byOp); err != nil {
 		return err
 	}
 

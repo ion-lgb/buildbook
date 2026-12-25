@@ -63,11 +63,23 @@ const (
 type uiPrefs struct {
 	ThemeMode         themeMode `json:"themeMode"`
 	UnitAmountPresets []float64 `json:"unitAmountPresets"`
+	DefaultOperator   string    `json:"defaultOperator,omitempty"`
+	OperatorPresets   []string  `json:"operatorPresets,omitempty"`
+	SystemPresets     *[]string `json:"systemPresets,omitempty"`
 }
 
 const uiPrefsFileName = "ui_prefs.json"
 
 var defaultUnitAmountPresets = []float64{30, 50, 80, 100}
+var defaultSystemPresets = []string{
+	"Ubuntu 22.04",
+	"Ubuntu 24.04",
+	"CentOS 7.9",
+	"Rocky Linux 9",
+	"Windows Server 2022",
+	"ESXi 8.0",
+	"无系统",
+}
 
 type hardwareRow struct {
 	modelName string
@@ -96,8 +108,18 @@ func (s *ordersTableSource) Cell(row, col int) string {
 		return o.Salesperson
 	case 2:
 		return o.Customer
+	case 3:
+		if v := strings.TrimSpace(o.Operator); v != "" {
+			return v
+		}
+		return "-"
+	case 4:
+		if v := strings.TrimSpace(o.System); v != "" {
+			return v
+		}
+		return "-"
 	}
-	hwIdx := col - 3
+	hwIdx := col - 5
 	if hwIdx >= 0 && hwIdx < len(s.categories) {
 		if v := strings.TrimSpace(o.HardwareSummary[s.categories[hwIdx]]); v != "" {
 			return v
@@ -136,8 +158,18 @@ func (s *archivedSearchTableSource) Cell(row, col int) string {
 		return o.Salesperson
 	case 3:
 		return o.Customer
+	case 4:
+		if v := strings.TrimSpace(o.Operator); v != "" {
+			return v
+		}
+		return "-"
+	case 5:
+		if v := strings.TrimSpace(o.System); v != "" {
+			return v
+		}
+		return "-"
 	}
-	hwIdx := col - 4
+	hwIdx := col - 6
 	cats := model.HardwareCategories
 	if hwIdx >= 0 && hwIdx < len(cats) {
 		if v := strings.TrimSpace(o.HardwareSummary[cats[hwIdx]]); v != "" {
@@ -287,6 +319,16 @@ func (s *importPreviewTableSource) Cell(row, col int) string {
 		}
 		return r.Customer
 	case 4:
+		if r.Operator == "" {
+			return "-"
+		}
+		return r.Operator
+	case 5:
+		if r.System == "" {
+			return "-"
+		}
+		return r.System
+	case 6:
 		var parts []string
 		for _, cat := range model.HardwareCategories {
 			if v := strings.TrimSpace(r.HardwareSummary[cat]); v != "" {
@@ -297,13 +339,13 @@ func (s *importPreviewTableSource) Cell(row, col int) string {
 			return "-"
 		}
 		return strings.Join(parts, " | ")
-	case 5:
-		return strconv.Itoa(r.MachineQty)
-	case 6:
-		return formatMoney(r.UnitAmount)
 	case 7:
-		return "¥ " + formatMoney(r.TotalAmount)
+		return strconv.Itoa(r.MachineQty)
 	case 8:
+		return formatMoney(r.UnitAmount)
+	case 9:
+		return "¥ " + formatMoney(r.TotalAmount)
+	case 10:
 		if !r.Valid {
 			return "异常: " + strings.Join(r.Errors, "；")
 		}
@@ -321,6 +363,10 @@ func dictTypeDisplayName(dictType string) string {
 		return "业务"
 	case model.DictTypeCustomer:
 		return "客户"
+	case model.DictTypeOperator:
+		return "操作员"
+	case model.DictTypeSystem:
+		return "系统"
 	default:
 		if strings.HasPrefix(dictType, "hw:") {
 			return strings.TrimPrefix(dictType, "hw:")
@@ -362,6 +408,8 @@ type buildBookApp struct {
 	filterKeyword     string
 	filterSalesperson string
 	filterCustomer    string
+	filterOperator    string
+	filterSystem      string
 	filterStartDate   string
 	filterEndDate     string
 	lastFilterKey     string
@@ -382,11 +430,22 @@ type buildBookApp struct {
 	formOrderDate          string
 	formSalesperson        string
 	formCustomer           string
+	formOperator           string
+	formSystem             string
 	formMachineQty         string
 	formUnitAmount         string
 	formError              string
 	salespersonCombo       SmartComboboxState
 	customerCombo          SmartComboboxState
+	operatorCombo          SmartComboboxState
+	systemCombo            SmartComboboxState
+	defaultOperator        string
+	operatorPresets        []string
+	editingOperators       bool
+	newOperatorInput       string
+	systemPresets          []string
+	editingSystems         bool
+	newSystemInput         string
 	hardwareRows           map[string][]*hardwareRow
 	unitAmountPresets      []float64
 	editingPresets         bool
@@ -444,6 +503,8 @@ type buildBookApp struct {
 	salesSource      groupStatTableSource
 	customerTable    ui.TableState
 	customerSource   groupStatTableSource
+	operatorTable    ui.TableState
+	operatorSource   groupStatTableSource
 	chartVersionSeed uint32
 
 	// Archives view state
@@ -558,6 +619,7 @@ func newBuildBookApp(
 		archiveCutoffDate: todayString(),
 		importTargetMode:  "active",
 		unitAmountPresets: append([]float64(nil), defaultUnitAmountPresets...),
+		systemPresets:     append([]string(nil), defaultSystemPresets...),
 		hardwareRows:      make(map[string][]*hardwareRow, len(model.HardwareCategories)),
 		tplHardwareRows:   make(map[string][]*hardwareRow, len(model.HardwareCategories)),
 	}
@@ -604,15 +666,27 @@ func (a *buildBookApp) loadUIPrefs(themeExplicit bool) {
 	if len(prefs.UnitAmountPresets) > 0 {
 		a.unitAmountPresets = normalizePresets(prefs.UnitAmountPresets)
 	}
+	a.defaultOperator = strings.TrimSpace(prefs.DefaultOperator)
+	a.operatorPresets = normalizeStringPresets(prefs.OperatorPresets)
+	if a.defaultOperator != "" {
+		a.operatorPresets = ensureStringInList(a.operatorPresets, a.defaultOperator)
+	}
+	if prefs.SystemPresets != nil {
+		a.systemPresets = normalizeStringPresets(*prefs.SystemPresets)
+	}
 }
 
 func (a *buildBookApp) saveUIPrefs() {
 	if a.demoMode {
 		return
 	}
+	sysCopy := append([]string(nil), a.systemPresets...)
 	prefs := uiPrefs{
 		ThemeMode:         a.themeMode,
 		UnitAmountPresets: a.unitAmountPresets,
+		DefaultOperator:   strings.TrimSpace(a.defaultOperator),
+		OperatorPresets:   normalizeStringPresets(a.operatorPresets),
+		SystemPresets:     &sysCopy,
 	}
 	data, err := json.MarshalIndent(prefs, "", "  ")
 	if err != nil {
@@ -620,6 +694,142 @@ func (a *buildBookApp) saveUIPrefs() {
 	}
 	_ = os.MkdirAll(a.dataDir, 0o755)
 	_ = os.WriteFile(a.uiPrefsPath(), data, 0o600)
+}
+
+func normalizeStringPresets(list []string) []string {
+	seen := make(map[string]struct{}, len(list))
+	out := make([]string, 0, len(list))
+	for _, raw := range list {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		if _, ok := seen[s]; ok {
+			continue
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	return out
+}
+
+func ensureStringInList(list []string, item string) []string {
+	s := strings.TrimSpace(item)
+	if s == "" {
+		return list
+	}
+	for _, existing := range list {
+		if existing == s {
+			return list
+		}
+	}
+	return append(list, s)
+}
+
+func (a *buildBookApp) mergedDictOptions(dictType string, presets []string, preferred string) []model.DictItemDTO {
+	seen := make(map[string]model.DictItemDTO)
+	order := make([]string, 0, len(presets)+len(a.dictMap[dictType])+1)
+
+	addOrKeep := func(item model.DictItemDTO) {
+		val := strings.TrimSpace(item.Value)
+		if val == "" {
+			return
+		}
+		item.Value = val
+		if existing, ok := seen[val]; ok {
+			if item.UseCount > existing.UseCount {
+				seen[val] = item
+			}
+			return
+		}
+		seen[val] = item
+		order = append(order, val)
+	}
+
+	if pref := strings.TrimSpace(preferred); pref != "" {
+		addOrKeep(model.DictItemDTO{DictType: dictType, Value: pref, UseCount: 0, LastUsedAt: "默认"})
+	}
+	for _, item := range a.dictMap[dictType] {
+		addOrKeep(item)
+	}
+	for _, p := range presets {
+		addOrKeep(model.DictItemDTO{DictType: dictType, Value: p, UseCount: 0})
+	}
+
+	out := make([]model.DictItemDTO, 0, len(order))
+	for _, val := range order {
+		out = append(out, seen[val])
+	}
+	return out
+}
+
+func (a *buildBookApp) mergedOperatorOptions() []model.DictItemDTO {
+	return a.mergedDictOptions(model.DictTypeOperator, a.operatorPresets, a.defaultOperator)
+}
+
+func (a *buildBookApp) mergedSystemOptions() []model.DictItemDTO {
+	return a.mergedDictOptions(model.DictTypeSystem, a.systemPresets, "")
+}
+
+func (a *buildBookApp) addOperatorPreset(name string, makeDefault bool) bool {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return false
+	}
+	a.operatorPresets = normalizeStringPresets(append(a.operatorPresets, trimmed))
+	if makeDefault {
+		a.defaultOperator = trimmed
+	}
+	a.saveUIPrefs()
+	return true
+}
+
+func (a *buildBookApp) removeOperatorPreset(idx int) {
+	if idx < 0 || idx >= len(a.operatorPresets) {
+		return
+	}
+	removed := a.operatorPresets[idx]
+	next := append([]string(nil), a.operatorPresets[:idx]...)
+	next = append(next, a.operatorPresets[idx+1:]...)
+	a.operatorPresets = next
+	if a.defaultOperator == removed {
+		if len(a.operatorPresets) > 0 {
+			a.defaultOperator = a.operatorPresets[0]
+		} else {
+			a.defaultOperator = ""
+		}
+	}
+	a.saveUIPrefs()
+}
+
+func (a *buildBookApp) setDefaultOperator(name string) {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return
+	}
+	a.operatorPresets = normalizeStringPresets(ensureStringInList(a.operatorPresets, trimmed))
+	a.defaultOperator = trimmed
+	a.saveUIPrefs()
+}
+
+func (a *buildBookApp) addSystemPreset(name string) bool {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return false
+	}
+	a.systemPresets = normalizeStringPresets(append(a.systemPresets, trimmed))
+	a.saveUIPrefs()
+	return true
+}
+
+func (a *buildBookApp) removeSystemPreset(idx int) {
+	if idx < 0 || idx >= len(a.systemPresets) {
+		return
+	}
+	next := append([]string(nil), a.systemPresets[:idx]...)
+	next = append(next, a.systemPresets[idx+1:]...)
+	a.systemPresets = next
+	a.saveUIPrefs()
 }
 
 func normalizePresets(list []float64) []float64 {
@@ -778,6 +988,8 @@ func (a *buildBookApp) hasActiveFilter() bool {
 	return strings.TrimSpace(a.filterKeyword) != "" ||
 		strings.TrimSpace(a.filterSalesperson) != "" ||
 		strings.TrimSpace(a.filterCustomer) != "" ||
+		strings.TrimSpace(a.filterOperator) != "" ||
+		strings.TrimSpace(a.filterSystem) != "" ||
 		strings.TrimSpace(a.filterStartDate) != "" ||
 		strings.TrimSpace(a.filterEndDate) != ""
 }
@@ -787,6 +999,8 @@ func (a *buildBookApp) currentFilterKey() string {
 		strings.TrimSpace(a.filterKeyword),
 		strings.TrimSpace(a.filterSalesperson),
 		strings.TrimSpace(a.filterCustomer),
+		strings.TrimSpace(a.filterOperator),
+		strings.TrimSpace(a.filterSystem),
 		strings.TrimSpace(a.filterStartDate),
 		strings.TrimSpace(a.filterEndDate),
 	}, "\x00")
@@ -797,6 +1011,8 @@ func (a *buildBookApp) currentOrderFilter() model.OrderFilter {
 		Keyword:     strings.TrimSpace(a.filterKeyword),
 		Salesperson: strings.TrimSpace(a.filterSalesperson),
 		Customer:    strings.TrimSpace(a.filterCustomer),
+		Operator:    strings.TrimSpace(a.filterOperator),
+		System:      strings.TrimSpace(a.filterSystem),
 		StartDate:   strings.TrimSpace(a.filterStartDate),
 		EndDate:     strings.TrimSpace(a.filterEndDate),
 	}
@@ -856,11 +1072,13 @@ func (a *buildBookApp) visibleCategories() []string {
 }
 
 func (a *buildBookApp) orderTableColumns(cats []string) []ui.TableColumn {
-	cols := make([]ui.TableColumn, 0, 6+len(cats))
+	cols := make([]ui.TableColumn, 0, 8+len(cats))
 	cols = append(cols,
 		ui.TableColumn{Title: "日期", Width: 108, Sortable: true},
 		ui.TableColumn{Title: "业务", Width: 76},
 		ui.TableColumn{Title: "客户", Width: 112},
+		ui.TableColumn{Title: "操作员", Width: 76},
+		ui.TableColumn{Title: "系统", Width: 126},
 	)
 	for _, cat := range cats {
 		w := float32(128)
@@ -883,7 +1101,7 @@ func (a *buildBookApp) rebuildOrderTableData() {
 
 	col, desc, ok := a.ordersTable.Sort()
 	if ok {
-		tailStart := 3 + len(cats)
+		tailStart := 5 + len(cats)
 		sort.SliceStable(a.sortedOrders, func(i, j int) bool {
 			oi, oj := a.sortedOrders[i], a.sortedOrders[j]
 			var less bool
@@ -934,6 +1152,7 @@ func (a *buildBookApp) refreshStats() error {
 	a.analytics = res
 	a.salesSource.rows = res.BySalesperson
 	a.customerSource.rows = res.ByCustomer
+	a.operatorSource.rows = res.ByOperator
 	a.syncCharts()
 	return nil
 }
@@ -1331,7 +1550,7 @@ func (a *buildBookApp) webdavDownloadAsync() {
 // --- Root Page & Sidebar ---
 
 func (a *buildBookApp) page(c ui.C) {
-	if ui.Shortcut(c, ui.Primary, "n") {
+	if !a.drawerOpen && !a.templateDrawerOpen && ui.Shortcut(c, ui.Primary, "n") {
 		a.activeTab = tabCurrent
 		a.openDrawer(drawerCreate, nil)
 	}

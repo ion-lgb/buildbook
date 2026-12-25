@@ -259,6 +259,11 @@ func TestVivaFullFeatureHeadlessFlow(t *testing.T) {
 	if !m.salespersonCombo.open {
 		t.Fatalf("expected salesperson pinyin combobox popover to open on typing 'zs'")
 	}
+	clickOption(t, session, "张三")
+	_ = session.Frame()
+	if m.formSalesperson != "张三" {
+		t.Fatalf("expected formSalesperson=张三 after clicking option, got %q", m.formSalesperson)
+	}
 	if err := session.ClickLabel("取消"); err != nil {
 		t.Fatalf("click 取消: %v", err)
 	}
@@ -381,5 +386,343 @@ func TestTableHorizontalScrollbarDrag(t *testing.T) {
 	if m.ordersTable.Scroll.OffsetX <= 0 {
 		t.Fatalf("expected ordersTable horizontal scroll OffsetX > 0 after dragging scrollbar, got %v (maxX=%v, bounds=%+v)",
 			m.ordersTable.Scroll.OffsetX, m.ordersTable.Scroll.MaxX(), hbar.Bounds)
+	}
+}
+
+func clickOption(t *testing.T, session *headless.Session, label string) {
+	t.Helper()
+	hits := session.Snapshot().Hits
+	for i := len(hits) - 1; i >= 0; i-- {
+		h := hits[i]
+		if h.Label == label && h.Role == gfx.RoleOption && !h.ID.IsZero() {
+			if err := session.Click(h.Bounds.X+h.Bounds.Width/2, h.Bounds.Y+h.Bounds.Height/2); err != nil {
+				t.Fatalf("click option %q: %v", label, err)
+			}
+			return
+		}
+	}
+	t.Fatalf("no RoleOption hit labeled %q", label)
+}
+
+func TestSmartComboboxSelectInsideDrawer(t *testing.T) {
+	m := openDemoApp(t, themeLight)
+
+	var canvas gfx.Canvas
+	session, err := headless.Open(newAppConfig(m), &canvas, headless.Options{Scale: 1})
+	if err != nil {
+		t.Fatalf("headless.Open: %v", err)
+	}
+	defer session.Close()
+
+	if err := session.Frame(); err != nil {
+		t.Fatalf("initial frame: %v", err)
+	}
+
+	// Open Order Drawer
+	if err := session.ClickLabel("+ 新建装机单"); err != nil {
+		t.Fatalf("click + 新建装机单: %v", err)
+	}
+	if err := session.Advance(350 * time.Millisecond); err != nil {
+		t.Fatalf("advance drawer open: %v", err)
+	}
+	if !m.drawerOpen {
+		t.Fatalf("expected order drawer open")
+	}
+
+	// 1. Mouse click after pinyin typing in Order Drawer
+	if err := session.ClickLabel("业务员"); err != nil {
+		t.Fatalf("click 业务员: %v", err)
+	}
+	if err := session.Type("zs"); err != nil {
+		t.Fatalf("type zs: %v", err)
+	}
+	if err := session.Frame(); err != nil {
+		t.Fatalf("frame after typing zs: %v", err)
+	}
+	if !m.salespersonCombo.open {
+		t.Fatalf("expected salesperson combobox popover open after typing zs")
+	}
+	clickOption(t, session, "张三")
+	if err := session.Frame(); err != nil {
+		t.Fatalf("frame after selecting 张三: %v", err)
+	}
+	if m.formSalesperson != "张三" || m.salespersonCombo.open {
+		t.Fatalf("expected formSalesperson=张三 and popover closed, got %q open=%v", m.formSalesperson, m.salespersonCombo.open)
+	}
+	if !session.HasText("张三") {
+		t.Fatalf("expected text 张三 rendered after selection")
+	}
+
+	// 2. Chevron toggle + mouse click in Order Drawer
+	if err := session.ClickLabel("展开客户联想"); err != nil {
+		t.Fatalf("click 展开客户联想: %v", err)
+	}
+	if err := session.Frame(); err != nil {
+		t.Fatalf("frame after chevron toggle: %v", err)
+	}
+	if !m.customerCombo.open {
+		t.Fatalf("expected customer combobox popover open after chevron click")
+	}
+	clickOption(t, session, "星云智算")
+	if err := session.Frame(); err != nil {
+		t.Fatalf("frame after selecting 星云智算: %v", err)
+	}
+	if m.formCustomer != "星云智算" || m.customerCombo.open {
+		t.Fatalf("expected formCustomer=星云智算 and popover closed, got %q open=%v", m.formCustomer, m.customerCombo.open)
+	}
+
+	// 3. Keyboard selection (Down + Enter)
+	m.formSalesperson = ""
+	m.salespersonCombo = SmartComboboxState{}
+	if err := session.Frame(); err != nil {
+		t.Fatalf("frame after clearing salesperson: %v", err)
+	}
+	if err := session.ClickLabel("业务员"); err != nil {
+		t.Fatalf("click 业务员 for keyboard test: %v", err)
+	}
+	if err := session.Type("ls"); err != nil {
+		t.Fatalf("type ls: %v", err)
+	}
+	if err := session.Frame(); err != nil {
+		t.Fatalf("frame after typing ls: %v", err)
+	}
+	if !m.salespersonCombo.open {
+		t.Fatalf("expected salesperson popover open after typing ls")
+	}
+	if err := session.Driver().Key(gfx.KeyDown, 0); err != nil {
+		t.Fatalf("key down: %v", err)
+	}
+	if err := session.Driver().Key(gfx.KeyEnter, 0); err != nil {
+		t.Fatalf("key enter: %v", err)
+	}
+	if err := session.Frame(); err != nil {
+		t.Fatalf("frame after keyboard select: %v", err)
+	}
+	if m.formSalesperson != "李四" || m.salespersonCombo.open {
+		t.Fatalf("expected formSalesperson=李四 and popover closed after Down+Enter, got %q open=%v", m.formSalesperson, m.salespersonCombo.open)
+	}
+
+	// 4. Escape closes Popover before Drawer
+	if err := session.ClickLabel("展开客户联想"); err != nil {
+		t.Fatalf("click 展开客户联想 for escape test: %v", err)
+	}
+	if err := session.Frame(); err != nil {
+		t.Fatalf("frame before first escape: %v", err)
+	}
+	if !m.customerCombo.open || !m.drawerOpen {
+		t.Fatalf("expected both customer popover and drawer open, got popover=%v drawer=%v", m.customerCombo.open, m.drawerOpen)
+	}
+	if err := session.Driver().Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatalf("first escape: %v", err)
+	}
+	if err := session.Frame(); err != nil {
+		t.Fatalf("frame after first escape: %v", err)
+	}
+	if m.customerCombo.open || !m.drawerOpen {
+		t.Fatalf("expected first Escape to close only popover, got popover=%v drawer=%v", m.customerCombo.open, m.drawerOpen)
+	}
+	if err := session.Driver().Key(gfx.KeyEscape, 0); err != nil {
+		t.Fatalf("second escape: %v", err)
+	}
+	if err := session.Advance(350 * time.Millisecond); err != nil {
+		t.Fatalf("advance after second escape: %v", err)
+	}
+	if m.drawerOpen {
+		t.Fatalf("expected second Escape to close drawer")
+	}
+
+	// 5. SmartCombobox inside Template Drawer
+	if err := session.ClickLabel("配置模板"); err != nil {
+		t.Fatalf("click 配置模板: %v", err)
+	}
+	if err := session.Frame(); err != nil {
+		t.Fatalf("frame templates view: %v", err)
+	}
+	if err := session.ClickLabel("+ 新建模板"); err != nil {
+		t.Fatalf("click + 新建模板: %v", err)
+	}
+	if err := session.Advance(350 * time.Millisecond); err != nil {
+		t.Fatalf("advance template drawer open: %v", err)
+	}
+	if !m.templateDrawerOpen {
+		t.Fatalf("expected template drawer open")
+	}
+	if err := session.ClickLabel("展开CPU型号联想"); err != nil {
+		t.Fatalf("click 展开CPU型号联想: %v", err)
+	}
+	if err := session.Frame(); err != nil {
+		t.Fatalf("frame after CPU chevron click: %v", err)
+	}
+	var firstCPUOption string
+	hits := session.Snapshot().Hits
+	for i := len(hits) - 1; i >= 0; i-- {
+		if hits[i].Role == gfx.RoleOption && !hits[i].ID.IsZero() {
+			firstCPUOption = hits[i].Label
+			break
+		}
+	}
+	if firstCPUOption == "" {
+		t.Fatalf("expected at least one RoleOption hit in CPU combobox popover inside template drawer")
+	}
+	clickOption(t, session, firstCPUOption)
+	if err := session.Frame(); err != nil {
+		t.Fatalf("frame after selecting CPU option: %v", err)
+	}
+	if m.tplHardwareRows["CPU"][0].modelName == "" || m.tplHardwareRows["CPU"][0].combo.open {
+		t.Fatalf("expected template CPU modelName set and popover closed, got %q open=%v",
+			m.tplHardwareRows["CPU"][0].modelName, m.tplHardwareRows["CPU"][0].combo.open)
+	}
+}
+
+func TestOperatorAndSystemWorkflow(t *testing.T) {
+	m := openDemoApp(t, themeLight)
+
+	var canvas gfx.Canvas
+	session, err := headless.Open(newAppConfig(m), &canvas, headless.Options{Scale: 1})
+	if err != nil {
+		t.Fatalf("headless.Open: %v", err)
+	}
+	defer session.Close()
+
+	if err := session.Frame(); err != nil {
+		t.Fatalf("initial frame: %v", err)
+	}
+
+	// Open Order Drawer and capture screenshot if BUILDBOOK_DRAWER_SHOT is set
+	if err := session.ClickLabel("+ 新建装机单"); err != nil {
+		t.Fatalf("click + 新建装机单: %v", err)
+	}
+	if err := session.Advance(500 * time.Millisecond); err != nil {
+		t.Fatalf("advance drawer open: %v", err)
+	}
+	if shotPath := os.Getenv("BUILDBOOK_DRAWER_SHOT"); shotPath != "" {
+		if err := session.Screenshot(shotPath); err != nil {
+			t.Fatalf("screenshot drawer (empty): %v", err)
+		}
+	}
+	if err := session.ClickLabel("管理操作员"); err != nil {
+		t.Fatalf("click 管理操作员: %v", err)
+	}
+	_ = session.Frame()
+	if err := session.ClickLabel("新增操作员"); err != nil {
+		t.Fatalf("click 新增操作员: %v", err)
+	}
+	if err := session.Type("小王"); err != nil {
+		t.Fatalf("type 小王: %v", err)
+	}
+	if err := session.ClickLabel("添加并设默认"); err != nil {
+		t.Fatalf("click 添加并设默认: %v", err)
+	}
+	_ = session.Frame()
+	if m.defaultOperator != "小王" || m.formOperator != "小王" {
+		t.Fatalf("expected defaultOperator & formOperator = 小王, got default=%q form=%q", m.defaultOperator, m.formOperator)
+	}
+
+	// Add second custom operator "小李"
+	if err := session.ClickLabel("新增操作员"); err != nil {
+		t.Fatalf("click 新增操作员 2: %v", err)
+	}
+	if err := session.Type("小李"); err != nil {
+		t.Fatalf("type 小李: %v", err)
+	}
+	if err := session.ClickLabel("添加操作员"); err != nil {
+		t.Fatalf("click 添加操作员: %v", err)
+	}
+	if err := session.ClickLabel("完成操作员"); err != nil {
+		t.Fatalf("click 完成操作员: %v", err)
+	}
+	_ = session.Frame()
+	if len(m.operatorPresets) != 2 {
+		t.Fatalf("expected 2 operator presets, got %v", m.operatorPresets)
+	}
+
+	// Close and reopen Order Drawer -> defaultOperator auto-filled
+	if err := session.ClickLabel("取消"); err != nil {
+		t.Fatalf("click 取消: %v", err)
+	}
+	_ = session.Advance(350 * time.Millisecond)
+	if err := session.ClickLabel("+ 新建装机单"); err != nil {
+		t.Fatalf("reopen drawer: %v", err)
+	}
+	_ = session.Advance(500 * time.Millisecond)
+	if m.formOperator != "小王" {
+		t.Fatalf("expected defaultOperator 小王 auto-filled on new order, got %q", m.formOperator)
+	}
+	if shotPath := os.Getenv("BUILDBOOK_DRAWER_SHOT_OPS"); shotPath != "" {
+		if err := session.Screenshot(shotPath); err != nil {
+			t.Fatalf("screenshot drawer (with operators): %v", err)
+		}
+	}
+
+	// Switch operator via quick chip
+	if err := session.ClickLabel("小李"); err != nil {
+		t.Fatalf("click operator chip 小李: %v", err)
+	}
+	_ = session.Frame()
+	if m.formOperator != "小李" {
+		t.Fatalf("expected formOperator 小李 after clicking chip, got %q", m.formOperator)
+	}
+
+	// Verify System dropdown contains preset "Ubuntu 22.04" and selects it
+	if err := session.ClickLabel("展开系统联想"); err != nil {
+		t.Fatalf("click 展开系统联想: %v", err)
+	}
+	_ = session.Frame()
+	clickOption(t, session, "Ubuntu 22.04")
+	_ = session.Frame()
+	if m.formSystem != "Ubuntu 22.04" || m.systemCombo.open {
+		t.Fatalf("expected formSystem Ubuntu 22.04 from dropdown, got %q open=%v", m.formSystem, m.systemCombo.open)
+	}
+
+	// Also add and select a custom system preset via collapsible manager
+	if err := session.ClickLabel("自定义系统"); err != nil {
+		t.Fatalf("click 自定义系统: %v", err)
+	}
+	_ = session.Frame()
+	if err := session.ClickLabel("新增系统预设"); err != nil {
+		t.Fatalf("click 新增系统预设: %v", err)
+	}
+	if err := session.Type("Kylin V10"); err != nil {
+		t.Fatalf("type Kylin V10: %v", err)
+	}
+	if err := session.ClickLabel("添加系统"); err != nil {
+		t.Fatalf("click 添加系统: %v", err)
+	}
+	if err := session.ClickLabel("完成系统"); err != nil {
+		t.Fatalf("click 完成系统: %v", err)
+	}
+	_ = session.Frame()
+	if m.formSystem != "Kylin V10" {
+		t.Fatalf("expected formSystem Kylin V10, got %q", m.formSystem)
+	}
+
+	// Save order and verify filter by operator & system
+	m.formSalesperson = "张三"
+	m.formCustomer = "星云智算"
+	m.formMachineQty = "1"
+	m.formUnitAmount = "60"
+	m.submitOrderForm(false)
+	_ = session.Advance(350 * time.Millisecond)
+	if m.drawerOpen || m.formError != "" {
+		t.Fatalf("expected order saved and drawer closed, open=%v err=%q", m.drawerOpen, m.formError)
+	}
+
+	m.filterOperator = "小李"
+	m.filterSystem = "Kylin V10"
+	_ = session.Frame()
+	if len(m.sortedOrders) != 1 || m.sortedOrders[0].Operator != "小李" || m.sortedOrders[0].System != "Kylin V10" {
+		t.Fatalf("expected filtered order 小李 / Kylin V10, got %+v", m.sortedOrders)
+	}
+
+	// Stats view renders operator breakdown table
+	if err := session.ClickLabel("统计看板"); err != nil {
+		t.Fatalf("click 统计看板: %v", err)
+	}
+	_ = session.Frame()
+	if !session.HasText("按操作员汇总明细") {
+		t.Fatalf("expected 按操作员汇总明细 section in stats view")
+	}
+	if len(m.analytics.ByOperator) == 0 {
+		t.Fatalf("expected non-empty ByOperator analytics")
 	}
 }

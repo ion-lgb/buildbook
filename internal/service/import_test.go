@@ -66,6 +66,8 @@ func TestExcelExportImportRoundTrip(t *testing.T) {
 		OrderDate:   "2026-12-01",
 		Salesperson: "张三",
 		Customer:    "某科技",
+		Operator:    "小陈",
+		System:      "Ubuntu 22.04",
 		MachineQty:  2,
 		UnitAmount:  50,
 		HardwareItems: []model.HardwareItemInput{
@@ -82,6 +84,8 @@ func TestExcelExportImportRoundTrip(t *testing.T) {
 		OrderDate:   "2026-12-05",
 		Salesperson: "李四",
 		Customer:    "某高校",
+		Operator:    "小周",
+		System:      "Windows Server 2022",
 		MachineQty:  3,
 		UnitAmount:  30,
 		HardwareItems: []model.HardwareItemInput{
@@ -115,6 +119,11 @@ func TestExcelExportImportRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected suggested archive name: %q", preview.SuggestedArchiveName)
 	}
 
+	// Verify operator & system preserved on round-trip preview
+	if preview.Rows[0].Operator != "小陈" || preview.Rows[0].System != "Ubuntu 22.04" {
+		t.Fatalf("unexpected row1 operator/system: %+v", preview.Rows[0])
+	}
+
 	// Verify multi-disk row preserved cleanly
 	if len(preview.Rows[0].HardwareItems) != 4 {
 		t.Fatalf("expected 4 hardware items on row 1, got %+v", preview.Rows[0].HardwareItems)
@@ -130,6 +139,8 @@ func TestExcelExportImportRoundTrip(t *testing.T) {
 			OrderDate:     r.OrderDate,
 			Salesperson:   r.Salesperson,
 			Customer:      r.Customer,
+			Operator:      r.Operator,
+			System:        r.System,
 			MachineQty:    r.MachineQty,
 			UnitAmount:    r.UnitAmount,
 			HardwareItems: r.HardwareItems,
@@ -249,5 +260,9 @@ func TestMessyExcelImportPreview(t *testing.T) {
 	row2 := preview.Rows[1]
 	if row2.Valid || row2.OrderDate != "2026-12-03" || len(row2.Errors) == 0 {
 		t.Fatalf("expected invalid row2 with errors, got %+v", row2)
+	}
+	// Legacy sheet without operator/system columns still imports with empty strings.
+	if row1.Operator != "" || row1.System != "" {
+		t.Fatalf("expected empty operator/system on legacy sheet, got op=%q sys=%q", row1.Operator, row1.System)
 	}
 }

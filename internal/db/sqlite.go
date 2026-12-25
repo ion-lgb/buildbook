@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS assembly_orders (
     order_date   TEXT NOT NULL,
     salesperson  TEXT NOT NULL,
     customer     TEXT NOT NULL,
+    operator     TEXT NOT NULL DEFAULT '',
+    system_name  TEXT NOT NULL DEFAULT '',
     machine_qty  INTEGER NOT NULL DEFAULT 1,
     unit_amount  REAL NOT NULL DEFAULT 0,
     total_amount REAL NOT NULL DEFAULT 0,
@@ -120,14 +122,58 @@ func Open(dbPath string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := conn.Exec(schemaSQL); err != nil {
+	if err := applySchemaAndMigrations(conn); err != nil {
 		_ = conn.Close()
-		return nil, fmt.Errorf("apply database schema: %w", err)
+		return nil, err
 	}
 	return &Store{
 		db:     conn,
 		dbPath: cleanPath,
 	}, nil
+}
+
+func applySchemaAndMigrations(conn *sql.DB) error {
+	if _, err := conn.Exec(schemaSQL); err != nil {
+		return fmt.Errorf("apply database schema: %w", err)
+	}
+	rows, err := conn.Query(`PRAGMA table_info(assembly_orders)`)
+	if err != nil {
+		return fmt.Errorf("inspect assembly_orders columns: %w", err)
+	}
+	defer rows.Close()
+
+	hasOperator := false
+	hasSystem := false
+	for rows.Next() {
+		var cid int
+		var name, colType string
+		var notNull int
+		var dfltValue sql.NullString
+		var pk int
+		if err := rows.Scan(&cid, &name, &colType, &notNull, &dfltValue, &pk); err != nil {
+			return fmt.Errorf("scan assembly_orders column info: %w", err)
+		}
+		switch name {
+		case "operator":
+			hasOperator = true
+		case "system_name":
+			hasSystem = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate assembly_orders column info: %w", err)
+	}
+	if !hasOperator {
+		if _, err := conn.Exec(`ALTER TABLE assembly_orders ADD COLUMN operator TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("migrate assembly_orders.operator: %w", err)
+		}
+	}
+	if !hasSystem {
+		if _, err := conn.Exec(`ALTER TABLE assembly_orders ADD COLUMN system_name TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("migrate assembly_orders.system_name: %w", err)
+		}
+	}
+	return nil
 }
 
 func openSQLiteConn(dbPath string) (*sql.DB, error) {
@@ -397,7 +443,7 @@ func (s *Store) RestoreFrom(srcPath string) error {
 	if err != nil {
 		return fmt.Errorf("reopen restored database: %w", err)
 	}
-	if _, err := reopened.Exec(schemaSQL); err != nil {
+	if err := applySchemaAndMigrations(reopened); err != nil {
 		_ = reopened.Close()
 		return fmt.Errorf("verify schema after restore: %w", err)
 	}
